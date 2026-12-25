@@ -13,3 +13,6 @@
 selfdrive/car/tests/test_models_segs.txt filter=lfs diff=lfs merge=lfs -text
 system/hardware/tici/updater filter=lfs diff=lfs merge=lfs -text
 system/hardware/tici/updater.bin filter=lfs diff=lfs merge=lfs -text
+
+# fork: small voice clips stored directly (not LFS) so forks install without extra LFS objects
+selfdrive/assets/sounds/voice_zh/*.wav -filter -diff -merge -text
