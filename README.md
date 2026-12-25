@@ -1,5 +1,5 @@
 > **santafe-tweaks（个人修改版）**：基于 sunnypilot v2026.002.005，为 2023 Santa Fe PHEV + comma four 增加了可调扭矩上限（最高 384）、
-> 设定速度跟随油门、RES 恢复到限速、中文语音提示。panda 安全固件未修改，新功能默认关闭。
+> 设定速度跟随油门、RES 恢复到限速、中文语音提示、巡航退出后的防撞语音。panda 安全固件未修改，新功能默认关闭。
 > 改动内容和目的见 [SANTAFE_TWEAKS.md](SANTAFE_TWEAKS.md)。安装：`installer.comma.ai/wzqvip/santafe-tweaks`
 
 ![](https://user-images.githubusercontent.com/47793918/233812617-beab2e71-57b9-479e-8bff-c3931347ca40.png)

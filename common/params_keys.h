@@ -153,6 +153,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ResumeToSpeedLimit", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SetSpeedFollowGas", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"VoicePrompts", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"DisengagedCollisionVoice", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"CustomAccLongPressIncrement", {PERSISTENT | BACKUP, INT, "5"}},
     {"CustomAccShortPressIncrement", {PERSISTENT | BACKUP, INT, "1"}},
     {"DeviceBootMode", {PERSISTENT | BACKUP, INT, "0"}},

@@ -1551,6 +1551,12 @@
               "widget": "toggle",
               "title": "Chinese Voice Prompts (fork)",
               "description": "Replace engage, disengage, lane change, blind spot, green light and lead depart sounds with Chinese voice clips, and announce stops ahead (red light / stop sign, Experimental Mode), curve slowdowns and speed limit changes. Green light and lead depart prompts also need Green Light Alert / Lead Depart Alert turned on."
+            },
+            {
+              "key": "DisengagedCollisionVoice",
+              "widget": "toggle",
+              "title": "Collision Voice When Cruise Is Off (fork)",
+              "description": "While cruise (longitudinal) is off but lane centering is still on, for example right after you brake, say \"\u8bf7\u5239\u8f66\" when a lead car is closing in fast or too close and you are not on the pedals. Voice only, it does not brake. Note that on radar-SCC Hyundai cars stock AEB is off while openpilot longitudinal is enabled."
             }
           ]
         },

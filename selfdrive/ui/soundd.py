@@ -81,11 +81,15 @@ voice_sound_list: dict[int, tuple[str, int | None, float]] = {
   VOICE_LEAD_DEPART: ("voice_zh/lead_depart.wav", 1, MAX_VOLUME),  # 前车已起步
 }
 # situational prompts chosen by VoicePrompts (stop ahead, curve, speed limit), keyed by clip file name
-situational_clips = ["stop_ahead.wav", "curve_ahead.wav", "speed_limit_changed.wav"] + \
+situational_clips = ["brake_now.wav", "stop_ahead.wav", "curve_ahead.wav", "speed_limit_changed.wav"] + \
                     [f"limit_mph_{v}.wav" for v in MPH_CLIPS] + [f"limit_kph_{v}.wav" for v in KPH_CLIPS]
 situational_keys: dict[str, int] = {name: 1100 + n for n, name in enumerate(situational_clips)}
 voice_sound_list.update({key: (f"voice_zh/{name}", 1, MAX_VOLUME) for name, key in situational_keys.items()})
 sound_list.update(voice_sound_list)
+
+VOICE_BRAKE_NOW = situational_keys["brake_now.wav"]
+CRITICAL_ALERTS = (AudibleAlert.warningSoft, AudibleAlert.warningImmediate, AudibleAlert.promptDistracted,
+                   AudibleAlert.promptRepeat)
 
 SccVisionState = custom.LongitudinalPlanSP.SmartCruiseControl.VisionState
 SccMapState = custom.LongitudinalPlanSP.SmartCruiseControl.MapState
@@ -139,6 +143,7 @@ class Soundd(QuietMode):
     self.pending_voice = 0
     self.pending_voice_frames = 0
     self.is_metric = self.params.get_bool("IsMetric")
+    self.collision_voice = self.params.get_bool("DisengagedCollisionVoice")
 
     self.spl_filter_weighted = FirstOrderFilter(0, 2.5, FILTER_DT, initialized=False)
 
@@ -198,17 +203,18 @@ class Soundd(QuietMode):
       self.pending_voice_frames -= 1
       if self.pending_voice_frames <= 0:
         self.pending_voice = 0
-    if not self.voice_prompts or not sm.updated['modelV2']:
+    if not (self.voice_prompts or self.collision_voice) or not sm.updated['modelV2']:
       return
     ss = sm['selfdriveState']
     scc = sm['longitudinalPlanSP'].smartCruiseControl
     resolver = sm['longitudinalPlanSP'].speedLimit.resolver
     lead = sm['radarState'].leadOne
     model_v = sm['modelV2'].velocity.x
+    cs = sm['carState']
     clip = self.situational.update(VoiceInputs(
       enabled=ss.enabled,
       experimental_mode=ss.experimentalMode,
-      v_ego=sm['carState'].vEgo,
+      v_ego=cs.vEgo,
       model_end_speed=float(model_v[-1]) if len(model_v) else 99.,
       lead_status=lead.status,
       lead_d_rel=lead.dRel,
@@ -216,6 +222,12 @@ class Soundd(QuietMode):
       speed_limit=resolver.speedLimit,
       speed_limit_valid=resolver.speedLimitValid,
       is_metric=self.is_metric,
+      lateral_active=sm['selfdriveStateSP'].mads.enabled,
+      gas_pressed=cs.gasPressed,
+      brake_pressed=cs.brakePressed,
+      lead_v_rel=lead.vRel,
+      collision_voice=self.collision_voice,
+      voice_prompts=self.voice_prompts,
     ))
     if clip:
       self.pending_voice = situational_keys.get(clip, 0)
@@ -235,8 +247,13 @@ class Soundd(QuietMode):
       if self.voice_prompts:
         new_alert = voice_prompt_alert(new_alert, sm['selfdriveState'].alertType,
                                        self.last_e2e_alert == "green", self.last_e2e_alert == "lead")
-        # situational prompts only play when no other alert wants a sound
-        if new_alert == AudibleAlert.none and self.pending_voice:
+      if self.pending_voice:
+        if self.pending_voice == VOICE_BRAKE_NOW:
+          # collision voice outranks everything except real warnings
+          if new_alert not in CRITICAL_ALERTS:
+            new_alert = self.pending_voice
+        elif new_alert == AudibleAlert.none:
+          # other situational prompts only play when no other alert wants a sound
           new_alert = self.pending_voice
         if self.current_alert == self.pending_voice:
           self.pending_voice = 0
@@ -277,6 +294,7 @@ class Soundd(QuietMode):
         if self._frame % 50 == 0:
           self.voice_prompts = self.params.get_bool("VoicePrompts")
           self.is_metric = self.params.get_bool("IsMetric")
+          self.collision_voice = self.params.get_bool("DisengagedCollisionVoice")
 
         self.update_situational_voice(sm)
 

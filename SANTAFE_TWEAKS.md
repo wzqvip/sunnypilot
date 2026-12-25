@@ -18,7 +18,7 @@
 
 ## 改了什么
 
-所有新功能**默认关闭**，不打开就和原版 sunnypilot 完全一样。
+除"巡航退出后的防撞语音"外，所有新功能**默认关闭**，不打开就和原版 sunnypilot 完全一样。
 
 ### 1. 可调转向扭矩上限 `HyundaiCustomSteerMax`
 
@@ -69,9 +69,22 @@
   没有放进 LFS，直接存在仓库里。
 - **文件**：`selfdrive/ui/soundd.py`、`sunnypilot/selfdrive/ui/voice_prompts.py`（情景判断逻辑，不依赖消息系统，可以单独测试）
 
-### 5. sunnylink 设置界面
+### 5. 巡航退出后的防撞语音 `DisengagedCollisionVoice`（默认开启）
 
-以上 4 个设置项都加进了 `sunnypilot/sunnylink/settings_ui_src/pages/`（vehicle / cruise / toggles），
+- **目的**：踩刹车后纵向控制会退出，但方向（MADS）还在控制，人容易以为系统还在管速度。
+  而且这台车（`MANDO_RADAR`）在开启 openpilot 纵向控制时，原车雷达被关闭，**原车 AEB 不起作用**。
+- **做法**：同时满足下面四个条件时，语音说"请刹车"；危险持续时每 2.5 秒重复一次。
+  - 纵向控制已关闭；
+  - MADS 方向控制仍开启；
+  - 车速大于 1 m/s，且没有踩油门或刹车；
+  - 前车接近：碰撞时间小于 2.5 秒，或者距离小于 0.8 秒车程且前车没有驶离。
+- **只有语音，没有警报音，也不会刹车或改变任何控制。** 这条语音优先级高于其他提示，只让位于真正的警告音。
+- **调整位置**：sunnylink → Toggles。不需要打开 `VoicePrompts` 也会工作。
+- **文件**：`sunnypilot/selfdrive/ui/voice_prompts.py`、`selfdrive/ui/soundd.py`
+
+### 6. sunnylink 设置界面
+
+以上设置项都加进了 `sunnypilot/sunnylink/settings_ui_src/pages/`（vehicle / cruise / toggles），
 并用 `tools/compile_settings_ui.py` 重新生成了 `settings_ui.json`，没有改动原有项目。
 
 ## 刻意没有做的
@@ -86,7 +99,7 @@ panda 安全固件和 `opendbc/safety/` 保持原版不变。
 
 ## 测试情况
 
-- **本地逻辑测试全部通过**：巡航设定速度 8 项、扭矩上限取值 7 项、语音映射 9 项、情景语音 18 项。
+- **本地逻辑测试全部通过**：巡航设定速度 8 项、扭矩上限取值 7 项、语音映射 9 项、情景语音 18 项、防撞语音 13 项。
 - **数据格式**：新增字段能用 pycapnp 正常加载。
 - **尚未验证**：设备上的完整编译，以及实车效果。这是源码分支，第一次开机需要编译，大约 20–40 分钟。
 
