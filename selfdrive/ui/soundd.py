@@ -6,6 +6,7 @@ import wave
 
 from cereal import car, messaging, custom
 from openpilot.common.basedir import BASEDIR
+from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.utils import retry
@@ -102,6 +103,16 @@ SccVisionState = custom.LongitudinalPlanSP.SmartCruiseControl.VisionState
 SccMapState = custom.LongitudinalPlanSP.SmartCruiseControl.MapState
 
 
+def curve_target_speed(scc) -> float:
+  """Lowest curve target speed (m/s) smart cruise control is slowing to, 0 when it is not slowing for a curve."""
+  targets = []
+  if scc.vision.state in (SccVisionState.entering, SccVisionState.turning) and scc.vision.vTarget > 0:
+    targets.append(scc.vision.vTarget)
+  if scc.map.state == SccMapState.turning and scc.map.vTarget > 0:
+    targets.append(scc.map.vTarget)
+  return float(min(targets)) if targets else 0.
+
+
 def voice_prompt_alert(alert_sound: int, alert_type: str, green_light: bool, lead_depart: bool) -> int:
   """Map an alert to a voice clip. Returns the original alert_sound when there is no voice for it."""
   event = alert_type.split("/", 1)[0]
@@ -152,8 +163,18 @@ class Soundd(QuietMode):
     self.is_metric = self.params.get_bool("IsMetric")
     self.collision_voice = self.params.get_bool("DisengagedCollisionVoice")
     self.speed_adaptive_volume = self.params.get_bool("SpeedAdaptiveVolume")
+    self.curve_margin = self.read_curve_margin()
 
     self.spl_filter_weighted = FirstOrderFilter(0, 2.5, FILTER_DT, initialized=False)
+
+  def read_curve_margin(self) -> float:
+    # CurveVoiceMargin is in display units (mph or km/h); returned in m/s
+    try:
+      margin = int(self.params.get("CurveVoiceMargin", return_default=True))
+    except (TypeError, ValueError):
+      margin = 5
+    margin = min(max(margin, 0), 30)
+    return margin * (CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS)
 
   def read_voice_gain(self) -> float:
     try:
@@ -240,6 +261,9 @@ class Soundd(QuietMode):
       lead_status=lead.status,
       lead_d_rel=lead.dRel,
       curve_slowdown=scc.vision.state == SccVisionState.entering or scc.map.state == SccMapState.turning,
+      curve_speed=curve_target_speed(scc),
+      set_speed=float(sm['carControl'].hudControl.setSpeed),
+      curve_margin=self.curve_margin,
       speed_limit=resolver.speedLimit,
       speed_limit_valid=resolver.speedLimitValid,
       is_metric=self.is_metric,
@@ -304,7 +328,7 @@ class Soundd(QuietMode):
     import sounddevice as sd
 
     sm = messaging.SubMaster(['selfdriveState', 'selfdriveStateSP', 'soundPressure', 'longitudinalPlanSP',
-                              'modelV2', 'livePose', 'onroadEvents', 'radarState'])
+                              'modelV2', 'livePose', 'onroadEvents', 'radarState', 'carControl'])
 
     with self.get_stream(sd) as stream:
       rk = Ratekeeper(20)
@@ -319,6 +343,7 @@ class Soundd(QuietMode):
           self.is_metric = self.params.get_bool("IsMetric")
           self.collision_voice = self.params.get_bool("DisengagedCollisionVoice")
           self.speed_adaptive_volume = self.params.get_bool("SpeedAdaptiveVolume")
+          self.curve_margin = self.read_curve_margin()
 
         self.update_situational_voice(sm)
 

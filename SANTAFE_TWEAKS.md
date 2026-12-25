@@ -69,6 +69,11 @@
   没有放进 LFS，直接存在仓库里。
 - **文件**：`selfdrive/ui/soundd.py`、`sunnypilot/selfdrive/ui/voice_prompts.py`（情景判断逻辑，不依赖消息系统，可以单独测试）
 
+- **弯道语音的触发条件** `CurveVoiceMargin`（默认 5，单位 mph 或 km/h，跟随显示单位）：
+  只有弯道目标速度比当前车速和设定速度都低至少这么多时，才播报"弯道减速"。
+  弯道速度高于设定速度时不播报。设定速度取自 `carControl.hudControl.setSpeed`。
+  语音进程不能订阅 `carState`，见下文"测试情况"。
+
 ### 5. 巡航退出后的防撞语音 `DisengagedCollisionVoice`（默认开启）
 
 - **目的**：踩刹车后纵向控制会退出，但方向（MADS）还在控制，人容易以为系统还在管速度。

@@ -51,6 +51,10 @@ class VoiceInputs:
   lead_v_rel: float = 0.        # m/s, negative = closing
   collision_voice: bool = False
   voice_prompts: bool = True    # the other situational prompts
+  # curve: only announce when the curve target speed is clearly below both the current and the set speed
+  curve_speed: float = 0.        # m/s, smart cruise control curve target speed, 0 = unknown
+  set_speed: float = 0.          # m/s, cruise set speed, 0 = unknown
+  curve_margin: float = 0.       # m/s
 
 
 def speed_limit_clip(speed_limit_ms: float, is_metric: bool) -> str:
@@ -118,9 +122,22 @@ class VoicePrompts:
       return True
     return False
 
+  @staticmethod
+  def _curve_worth_announcing(i: VoiceInputs) -> bool:
+    if not (i.enabled and i.curve_slowdown):
+      return False
+    if i.curve_speed <= 0.:
+      return i.curve_margin <= 0.
+    if i.curve_speed > i.v_ego - i.curve_margin:
+      return False
+    if i.set_speed > 0. and i.curve_speed > i.set_speed - i.curve_margin:
+      return False
+    return True
+
   def _curve(self, i: VoiceInputs) -> bool:
-    rising = i.enabled and i.curve_slowdown and not self._curve_prev
-    self._curve_prev = i.enabled and i.curve_slowdown
+    active = self._curve_worth_announcing(i)
+    rising = active and not self._curve_prev
+    self._curve_prev = active
     if self._curve_prev:
       fire = rising and self._curve_off_t >= CURVE_REARM
       self._curve_off_t = 0.

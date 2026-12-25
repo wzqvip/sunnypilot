@@ -38,6 +38,14 @@ sections:
     description: Replace engage, disengage, lane change, blind spot, green light and lead depart sounds with Chinese voice
       clips, and announce stops ahead (red light / stop sign, Experimental Mode), curve slowdowns and speed limit changes.
       Green light and lead depart prompts also need Green Light Alert / Lead Depart Alert turned on.
+  - key: CurveVoiceMargin
+    widget: option
+    title: Curve Voice Margin (fork)
+    description: Only say "弯道减速" when the curve target speed is at least this much (mph or km/h) below both the current
+      speed and the set speed. No announcement when the curve speed is above the set speed.
+    min: 0
+    max: 30
+    step: 1
   - key: DisengagedCollisionVoice
     widget: toggle
     title: Collision Voice When Cruise Is Off (fork)
