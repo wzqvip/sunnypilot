@@ -63,7 +63,7 @@ if HARDWARE.get_device_type() == "tizi":
     AudibleAlert.disengage: ("disengage_tizi.wav", 1, MAX_VOLUME),
   })
 
-# sunnypilot fork: Chinese voice prompts (clips from CarrotPilot, MIT), used when the VoicePrompts param is on.
+# sunnypilot fork: Chinese voice prompts (see assets/sounds/voice_zh/README.md), used when the VoicePrompts param is on.
 # Keys live far outside the AudibleAlert / AudibleAlertSP enum ranges so they can never collide.
 VOICE_ENGAGE = 1001
 VOICE_DISENGAGE = 1002
@@ -72,12 +72,12 @@ VOICE_LANE_CHANGE = 1004
 VOICE_GREEN_LIGHT = 1005
 VOICE_LEAD_DEPART = 1006
 voice_sound_list: dict[int, tuple[str, int | None, float]] = {
-  VOICE_ENGAGE: ("voice_zh/audio_engage.wav", 1, MAX_VOLUME),
-  VOICE_DISENGAGE: ("voice_zh/audio_disengage.wav", 1, MAX_VOLUME),
-  VOICE_BLINDSPOT: ("voice_zh/audio_car_watchout.wav", 1, MAX_VOLUME),
-  VOICE_LANE_CHANGE: ("voice_zh/audio_lane_change.wav", 1, MAX_VOLUME),
-  VOICE_GREEN_LIGHT: ("voice_zh/traffic_sign_green.wav", 1, MAX_VOLUME),
-  VOICE_LEAD_DEPART: ("voice_zh/traffic_sign_changed.wav", 1, MAX_VOLUME),
+  VOICE_ENGAGE: ("voice_zh/engage.wav", 1, MAX_VOLUME),            # 辅助驾驶已开启
+  VOICE_DISENGAGE: ("voice_zh/disengage.wav", 1, MAX_VOLUME),      # 辅助驾驶已退出
+  VOICE_BLINDSPOT: ("voice_zh/blindspot.wav", 1, MAX_VOLUME),      # 注意，盲区有车
+  VOICE_LANE_CHANGE: ("voice_zh/lane_change.wav", 1, MAX_VOLUME),  # 开始变道
+  VOICE_GREEN_LIGHT: ("voice_zh/green_light.wav", 1, MAX_VOLUME),  # 走了走了
+  VOICE_LEAD_DEPART: ("voice_zh/lead_depart.wav", 1, MAX_VOLUME),  # 前车已起步
 }
 sound_list.update(voice_sound_list)
 
