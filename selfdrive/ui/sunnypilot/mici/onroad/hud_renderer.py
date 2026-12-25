@@ -32,6 +32,7 @@ GEAR_TEXT = {'park': 'P', 'reverse': 'R', 'neutral': 'N', 'drive': 'D', 'low': '
 GEAR_COLOR = {'P': WHITE, 'R': rl.Color(255, 70, 70, 255), 'N': rl.Color(255, 210, 60, 255)}
 GEAR_DEFAULT_COLOR = rl.Color(70, 220, 110, 255)
 GEAR_SIZE = 56
+CURVE_GAP = 28
 
 
 class HudRendererSP(HudRenderer):
@@ -80,11 +81,14 @@ class HudRendererSP(HudRenderer):
       return text_size.y
 
     # current speed, with the gear to its left
+    top = y
     speed_text = str(round(self.speed))
     speed_w = measure_text_cached(self._font_bold, speed_text, CURRENT_SPEED_SIZE).x
+    left = right - speed_w
     if self._gear:
       gear_w = measure_text_cached(self._font_bold, self._gear, GEAR_SIZE).x
-      rl.draw_text_ex(self._font_bold, self._gear, rl.Vector2(right - speed_w - 12 - gear_w, y + (CURRENT_SPEED_SIZE - GEAR_SIZE) / 2),
+      left -= 12 + gear_w
+      rl.draw_text_ex(self._font_bold, self._gear, rl.Vector2(left, y + (CURRENT_SPEED_SIZE - GEAR_SIZE) / 2),
                       GEAR_SIZE, 0, GEAR_COLOR.get(self._gear, GEAR_DEFAULT_COLOR))
     y += draw_right(speed_text, self._font_bold, CURRENT_SPEED_SIZE, WHITE, y) - 14
 
@@ -96,9 +100,16 @@ class HudRendererSP(HudRenderer):
       set_text = f"SET {CRUISE_DISABLED_CHAR}"
     y += draw_right(set_text, self._font_semi_bold, SMALL_SIZE, GREY, y)
 
-    # curve target speed
+    # curve target speed: big orange number (same size as the current speed) left of the speed, "CURVE" label above it
     if self._curve_speed > 0:
-      draw_right(f"CURVE {round(self._curve_speed)}", self._font_semi_bold, SMALL_SIZE, ORANGE, y)
+      curve_text = str(round(self._curve_speed))
+      curve_right = left - CURVE_GAP
+      num_w = measure_text_cached(self._font_bold, curve_text, CURRENT_SPEED_SIZE).x
+      label_size = measure_text_cached(self._font_semi_bold, "CURVE", SMALL_SIZE)
+      block_w = max(num_w, label_size.x)
+      cx = curve_right - block_w / 2
+      rl.draw_text_ex(self._font_semi_bold, "CURVE", rl.Vector2(cx - label_size.x / 2, top), SMALL_SIZE, 0, ORANGE)
+      rl.draw_text_ex(self._font_bold, curve_text, rl.Vector2(cx - num_w / 2, top + label_size.y - 14), CURRENT_SPEED_SIZE, 0, ORANGE)
 
   def _has_blind_spot_detected(self) -> bool:
 
