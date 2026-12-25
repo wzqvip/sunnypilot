@@ -91,7 +91,30 @@
 - **调整位置**：sunnylink → Cruise → Set Speed Behavior。开车时也能改，约 5 秒内生效。
 - **文件**：`sunnypilot/selfdrive/controls/lib/longitudinal_planner.py`、`selfdrive/controls/lib/longitudinal_planner.py`
 
-### 7. sunnylink 设置界面
+### 7. 弯道减速力度 `CurveSlowdownPercent`（默认 100）
+
+- **目的**：原版视觉弯道减速（Smart Cruise Control Vision）过弯偏快。
+- **做法**：舒适横向加速度 2.0 m/s² 除以这个比例，进入弯道的判定阈值也按同样比例降低，所以减速更多、也更早。
+  范围 100–150。例如 120 时，弯道速度约低 9%。
+- **文件**：`sunnypilot/selfdrive/controls/lib/smart_cruise_control/vision_controller.py`
+
+### 8. 音量：语音响度 `VoiceGainPercent` 和随车速提高音量 `SpeedAdaptiveVolume`
+
+- **语音响度**：中文语音片段的放大倍数，范围 50–200，默认 100，重启后生效。只作用于语音，不影响原版提示音。
+- **随车速提高音量**：原版音量只跟车内噪音（麦克风）走。开启后，音量再加一个随车速升高的下限：
+  18 km/h 以下不变，54 km/h 约到中等音量，108 km/h 以上约到七成音量。
+- **文件**：`selfdrive/ui/soundd.py`
+
+### 9. 速度面板 `HudShowSpeeds`（comma four）
+
+- **目的**：comma four 的行车界面原本不显示当前车速，设定速度也只在改动后显示 2.5 秒。
+- **做法**：在画面右上角常驻显示三项：
+  - 当前车速（大字）；
+  - `SET` 设定速度；
+  - 弯道减速时，用橙色显示 `CURVE` 弯道目标速度。
+- **文件**：`selfdrive/ui/sunnypilot/mici/onroad/hud_renderer.py`
+
+### 10. sunnylink 设置界面
 
 以上设置项都加进了 `sunnypilot/sunnylink/settings_ui_src/pages/`（vehicle / cruise / toggles），
 并用 `tools/compile_settings_ui.py` 重新生成了 `settings_ui.json`，没有改动原有项目。

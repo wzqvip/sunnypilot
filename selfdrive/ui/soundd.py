@@ -28,6 +28,10 @@ ALERT_RAMP_TIME = 4 # seconds to ramp to max volume for warningImmediate
 SELFDRIVE_STATE_TIMEOUT = 5 # 5 seconds
 FILTER_DT = 1. / (micd.SAMPLE_RATE / micd.FFT_SAMPLES)
 
+# fork (SpeedAdaptiveVolume): minimum volume level (same 0.1-1 scale as below) by speed, m/s
+SPEED_VOLUME_BP = [5., 15., 30.]
+SPEED_VOLUME_V = [MIN_VOLUME, 0.45, 0.7]
+
 AMBIENT_DB = 24 # DB where MIN_VOLUME is applied
 DB_SCALE = 30 # AMBIENT_DB + DB_SCALE is where MAX_VOLUME is applied
 
@@ -147,11 +151,20 @@ class Soundd(QuietMode):
     self.pending_voice_frames = 0
     self.is_metric = self.params.get_bool("IsMetric")
     self.collision_voice = self.params.get_bool("DisengagedCollisionVoice")
+    self.speed_adaptive_volume = self.params.get_bool("SpeedAdaptiveVolume")
 
     self.spl_filter_weighted = FirstOrderFilter(0, 2.5, FILTER_DT, initialized=False)
 
+  def read_voice_gain(self) -> float:
+    try:
+      percent = int(self.params.get("VoiceGainPercent", return_default=True))
+    except (TypeError, ValueError):
+      percent = 100
+    return min(max(percent, 50), 200) / 100.
+
   def load_sounds(self):
     self.loaded_sounds: dict[int, np.ndarray] = {}
+    self.voice_gain = self.read_voice_gain()
 
     # Load all sounds
     for sound in sound_list:
@@ -164,6 +177,8 @@ class Soundd(QuietMode):
 
         length = wavefile.getnframes()
         self.loaded_sounds[sound] = np.frombuffer(wavefile.readframes(length), dtype=np.int16).astype(np.float32) / (2**16/2)
+      if sound in voice_sound_list and self.voice_gain != 1.:
+        self.loaded_sounds[sound] = np.clip(self.loaded_sounds[sound] * self.voice_gain, -1., 1.)
 
   def get_sound_data(self, frames): # get "frames" worth of data from the current alert sound, looping when required
 
@@ -271,8 +286,10 @@ class Soundd(QuietMode):
       self.update_alert(AudibleAlert.none)
       self.selfdrive_timeout_alert = False
 
-  def calculate_volume(self, weighted_db):
+  def calculate_volume(self, weighted_db, v_ego=0.):
     volume = ((weighted_db - AMBIENT_DB) / DB_SCALE) * (MAX_VOLUME - MIN_VOLUME) + MIN_VOLUME
+    if self.speed_adaptive_volume:
+      volume = max(volume, float(np.interp(v_ego, SPEED_VOLUME_BP, SPEED_VOLUME_V)))
     return math.pow(VOLUME_BASE, (np.clip(volume, MIN_VOLUME, MAX_VOLUME) - 1))
 
   @retry(attempts=10, delay=3)
@@ -301,13 +318,14 @@ class Soundd(QuietMode):
           self.voice_prompts = self.params.get_bool("VoicePrompts")
           self.is_metric = self.params.get_bool("IsMetric")
           self.collision_voice = self.params.get_bool("DisengagedCollisionVoice")
+          self.speed_adaptive_volume = self.params.get_bool("SpeedAdaptiveVolume")
 
         self.update_situational_voice(sm)
 
         # Always update volume, even when alert is playing
         if sm.updated['soundPressure']:
           self.spl_filter_weighted.update(sm["soundPressure"].soundPressureWeightedDb)
-          self.current_volume = self.calculate_volume(float(self.spl_filter_weighted.x))
+          self.current_volume = self.calculate_volume(float(self.spl_filter_weighted.x), float(sm['livePose'].velocityDevice.x))
 
         self.get_audible_alert(sm)
 

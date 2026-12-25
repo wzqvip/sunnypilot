@@ -85,6 +85,16 @@ sections:
     step: 5
     enablement:
     - $ref: '#/macros/longitudinal'
+  - key: CurveSlowdownPercent
+    widget: option
+    title: Curve Slowdown Strength (fork)
+    description: For Smart Cruise Control (Vision). 100 = stock. Higher slows down more and earlier for curves (120 means
+      about 9 percent lower curve speed).
+    min: 100
+    max: 150
+    step: 5
+    enablement:
+    - $ref: '#/macros/longitudinal'
 - id: custom_acc_increments
   title: Custom ACC Speed Intervals
   description: ''

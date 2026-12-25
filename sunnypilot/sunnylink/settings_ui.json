@@ -693,6 +693,22 @@
                   "equals": true
                 }
               ]
+            },
+            {
+              "key": "CurveSlowdownPercent",
+              "widget": "option",
+              "title": "Curve Slowdown Strength (fork)",
+              "description": "For Smart Cruise Control (Vision). 100 = stock. Higher slows down more and earlier for curves (120 means about 9 percent lower curve speed).",
+              "min": 100,
+              "max": 150,
+              "step": 5,
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
             }
           ]
         },
@@ -1573,6 +1589,27 @@
               "widget": "toggle",
               "title": "Collision Voice When Cruise Is Off (fork)",
               "description": "While cruise (longitudinal) is off but lane centering is still on, for example right after you brake, say \"\u8bf7\u5239\u8f66\" when a lead car is closing in fast or too close and you are not on the pedals. Voice only, it does not brake. Note that on radar-SCC Hyundai cars stock AEB is off while openpilot longitudinal is enabled."
+            },
+            {
+              "key": "VoiceGainPercent",
+              "widget": "option",
+              "title": "Voice Prompt Loudness (fork)",
+              "description": "Loudness of the Chinese voice clips relative to the stock level (100). Takes effect after a restart.",
+              "min": 50,
+              "max": 200,
+              "step": 10
+            },
+            {
+              "key": "SpeedAdaptiveVolume",
+              "widget": "toggle",
+              "title": "Louder Sounds at Speed (fork)",
+              "description": "Raise the minimum alert and voice volume with speed (road and wind noise), on top of the stock volume that follows cabin noise."
+            },
+            {
+              "key": "HudShowSpeeds",
+              "widget": "toggle",
+              "title": "Show Speed Panel (fork)",
+              "description": "Show the current speed, the set speed and, while slowing for a curve, the curve target speed at the top right of the driving view."
             }
           ]
         },

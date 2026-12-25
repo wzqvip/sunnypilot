@@ -60,6 +60,8 @@ class SmartCruiseControlVision:
     self.is_enabled = False
     self.is_active = False
     self.enabled = self.params.get_bool("SmartCruiseControlVision")
+    self.curve_scale = 1.  # fork: CurveSlowdownPercent / 100
+    self._read_curve_scale()
     self.v_cruise_setpoint = 0.
 
     self.state = VisionState.disabled
@@ -75,9 +77,18 @@ class SmartCruiseControlVision:
 
     return V_CRUISE_UNSET
 
+  def _read_curve_scale(self) -> None:
+    # fork: >100 slows more for curves (lower comfortable lateral accel, earlier entering)
+    try:
+      percent = int(self.params.get("CurveSlowdownPercent", return_default=True))
+    except (TypeError, ValueError):
+      percent = 100
+    self.curve_scale = min(max(percent, 100), 150) / 100.
+
   def _update_params(self) -> None:
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
       self.enabled = self.params.get_bool("SmartCruiseControlVision")
+      self._read_curve_scale()
 
   def _update_calculations(self, sm: messaging.SubMaster) -> None:
     if not self.long_enabled:
@@ -97,7 +108,7 @@ class SmartCruiseControlVision:
       max_curve = self.max_pred_lat_acc / (v_ego**2)
 
       # Get the target velocity for the maximum curve
-      self.v_target = (_A_LAT_REG_MAX / max_curve) ** 0.5
+      self.v_target = (_A_LAT_REG_MAX / self.curve_scale / max_curve) ** 0.5
 
   def _update_state_machine(self) -> tuple[bool, bool]:
     # ENABLED, ENTERING, TURNING, LEAVING, OVERRIDING
@@ -115,7 +126,7 @@ class SmartCruiseControlVision:
           if self.v_ego <= MIN_V:
             pass
           # If significant lateral acceleration is predicted ahead, then move to Entering turn state.
-          elif self.max_pred_lat_acc >= _ENTERING_PRED_LAT_ACC_TH:
+          elif self.max_pred_lat_acc >= _ENTERING_PRED_LAT_ACC_TH / self.curve_scale:
             self.state = VisionState.entering
 
         # OVERRIDING
@@ -129,7 +140,7 @@ class SmartCruiseControlVision:
           if self.current_lat_acc >= _TURNING_LAT_ACC_TH:
             self.state = VisionState.turning
           # Abort if the predicted lateral acceleration drops
-          elif self.max_pred_lat_acc < _ABORT_ENTERING_PRED_LAT_ACC_TH:
+          elif self.max_pred_lat_acc < _ABORT_ENTERING_PRED_LAT_ACC_TH / self.curve_scale:
             self.state = VisionState.enabled
 
         # TURNING
