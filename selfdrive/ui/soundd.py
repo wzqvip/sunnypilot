@@ -17,6 +17,9 @@ from openpilot.system.hardware import HARDWARE
 from openpilot.sunnypilot.selfdrive.ui.quiet_mode import QuietMode
 from openpilot.sunnypilot.selfdrive.ui.voice_prompts import VoicePrompts, VoiceInputs, MPH_CLIPS, KPH_CLIPS
 
+GAS_EVENT = 'gasPressedOverride'
+BRAKE_EVENTS = {'pedalPressed', 'preEnableStandstill'}
+
 SAMPLE_RATE = 48000
 SAMPLE_BUFFER = 4096 # (approx 100ms)
 MAX_VOLUME = 1.0
@@ -210,11 +213,14 @@ class Soundd(QuietMode):
     resolver = sm['longitudinalPlanSP'].speedLimit.resolver
     lead = sm['radarState'].leadOne
     model_v = sm['modelV2'].velocity.x
-    cs = sm['carState']
+    # pedals from onroadEvents (card raises these from carState every frame), speed from livePose:
+    # do not subscribe to carState here, it already has the most readers and msgq allows only 15
+    # (one more evicts every reader and breaks calibrationd/locationd -> commIssue, cannot engage)
+    events = {str(e.name) for e in sm['onroadEvents']}
     clip = self.situational.update(VoiceInputs(
       enabled=ss.enabled,
       experimental_mode=ss.experimentalMode,
-      v_ego=cs.vEgo,
+      v_ego=float(sm['livePose'].velocityDevice.x),
       model_end_speed=float(model_v[-1]) if len(model_v) else 99.,
       lead_status=lead.status,
       lead_d_rel=lead.dRel,
@@ -223,8 +229,8 @@ class Soundd(QuietMode):
       speed_limit_valid=resolver.speedLimitValid,
       is_metric=self.is_metric,
       lateral_active=sm['selfdriveStateSP'].mads.enabled,
-      gas_pressed=cs.gasPressed,
-      brake_pressed=cs.brakePressed,
+      gas_pressed=GAS_EVENT in events,
+      brake_pressed=bool(BRAKE_EVENTS & events),
       lead_v_rel=lead.vRel,
       collision_voice=self.collision_voice,
       voice_prompts=self.voice_prompts,
@@ -281,7 +287,7 @@ class Soundd(QuietMode):
     import sounddevice as sd
 
     sm = messaging.SubMaster(['selfdriveState', 'selfdriveStateSP', 'soundPressure', 'longitudinalPlanSP',
-                              'modelV2', 'carState', 'radarState'])
+                              'modelV2', 'livePose', 'onroadEvents', 'radarState'])
 
     with self.get_stream(sd) as stream:
       rk = Ratekeeper(20)
