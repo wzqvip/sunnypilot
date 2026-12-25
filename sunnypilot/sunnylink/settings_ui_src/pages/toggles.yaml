@@ -75,6 +75,12 @@ sections:
     needs_onroad_cycle: true
     title: Record and Upload Driver Camera
     description: Upload data from the driver facing camera and help improve the driver monitoring algorithm.
+  - key: RecordFrontLowBitrate
+    widget: toggle
+    needs_onroad_cycle: true
+    title: Low Bitrate Driver Camera Recording (fork)
+    description: Record the driver camera at half resolution and 1 Mbps (about 7.5 MB per minute instead of about 37 MB).
+      Driver monitoring is not affected. Takes effect after a reboot.
   - key: RecordAudio
     widget: toggle
     needs_onroad_cycle: true

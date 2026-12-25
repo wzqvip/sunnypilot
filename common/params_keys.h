@@ -155,6 +155,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"CurveSlowdownPercent", {PERSISTENT | BACKUP, INT, "100"}},
     {"HudShowSpeeds", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"DmNoFaceIcon", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"RecordFrontLowBitrate", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SpeedAdaptiveVolume", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"VoiceGainPercent", {PERSISTENT | BACKUP, INT, "100"}},
     {"SetSpeedFollowGas", {PERSISTENT | BACKUP, BOOL, "0"}},

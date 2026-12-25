@@ -111,8 +111,10 @@
 - **做法**：在画面右上角常驻显示三项：
   - 当前车速（大字）；
   - `SET` 设定速度；
-  - 当前车速左边显示挡位（P 白色、R 红色、N 黄色、D 绿色）；
-  - 弯道减速时，在挡位左边用橙色大字显示弯道目标速度（和当前车速一样大），上方标 `CURVE`。
+  - 当前车速：未到设定速度时白色，巡航中达到设定速度后变绿色；
+  - 当前车速左边显示挡位（P 白色、R 红色、N 橙色、D 蓝色）；
+  - 弯道减速时，在挡位左边用黄色大字显示弯道目标速度（和当前车速一样大），上方标 `CURVE`。
+  - 文字带深色描边，面板有半透明深色底，天空发白时也看得清。
 - **D 挡显示具体挡位（D1–D6）**：混动和电动车的 `ELECT_GEAR` 报文里有 `Elect_Gear_Step` 信号，CarrotPilot 也是读它。
   它在 opendbc 里作为 `CarStateSP.gearStep` 读出，只用于显示，不参与控制。
   这台车没有燃油车常用的 TCU12 挡位报文。
@@ -126,7 +128,15 @@
   只改显示方式，不影响驾驶员监控本身的判断和警告。
 - **文件**：`selfdrive/ui/sunnypilot/mici/onroad/driver_state.py`、`selfdrive/ui/mici/onroad/augmented_road_view.py`
 
-### 11. sunnylink 设置界面
+### 11. 低码率座舱视频 `RecordFrontLowBitrate`
+
+- **目的**：座舱摄像头录像每分钟约 37 MB，占全部录像约三成。
+- **做法**：座舱视频改为一半分辨率、1 Mbps 录制，约每分钟 7.5 MB。
+  缩放由硬件编码器完成，不额外占用 CPU。只影响录像，驾驶员监控直接读摄像头，不受影响。
+  重启后生效，需要同时开启 `RecordFront`。
+- **文件**：`system/loggerd/loggerd.h`、`system/loggerd/encoder/encoder.cc`
+
+### 12. sunnylink 设置界面
 
 以上设置项都加进了 `sunnypilot/sunnylink/settings_ui_src/pages/`（vehicle / cruise / toggles），
 并用 `tools/compile_settings_ui.py` 重新生成了 `settings_ui.json`，没有改动原有项目。

@@ -61,6 +61,7 @@ public:
   bool include_audio = false;
   int frame_width = -1;
   int frame_height = -1;
+  int downscale = 1;  // fork: divide the input size by this when frame_width/height are not set
   int fps = MAIN_FPS;
   std::function<EncoderSettings(int)> get_settings;
 
@@ -92,11 +93,19 @@ const EncoderInfo main_wide_road_encoder_info = {
   INIT_ENCODE_FUNCTIONS(WideRoadEncode),
 };
 
+// fork (RecordFrontLowBitrate): record the driver camera at half resolution and 1 Mbps to save storage.
+// Only the recording changes; driver monitoring reads the camera directly.
+const bool DRIVER_CAM_LOW_BITRATE = Params().getBool("RecordFrontLowBitrate");
+
 const EncoderInfo main_driver_encoder_info = {
   .publish_name = "driverEncodeData",
   .filename = "dcamera.hevc",
   .record = Params().getBool("RecordFront"),
-  .get_settings = [](int in_width){return EncoderSettings::MainEncoderSettings(in_width);},
+  .downscale = DRIVER_CAM_LOW_BITRATE ? 2 : 1,
+  .get_settings = [](int in_width){
+    if (DRIVER_CAM_LOW_BITRATE) return EncoderSettings{.encode_type = MAIN_ENCODE_TYPE, .bitrate = 1'000'000, .gop_size = 20};
+    return EncoderSettings::MainEncoderSettings(in_width);
+  },
   INIT_ENCODE_FUNCTIONS(DriverEncode),
 };
 
