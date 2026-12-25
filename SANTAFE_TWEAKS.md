@@ -113,7 +113,10 @@
   - `SET` 设定速度；
   - 当前车速左边显示挡位（P 白色、R 红色、N 黄色、D 绿色）；
   - 弯道减速时，在挡位左边用橙色大字显示弯道目标速度（和当前车速一样大），上方标 `CURVE`。
-- **挡位只显示 D，不显示 D1、D2**：这台车在 comma 能读到的 CAN 总线上不发送具体挡位编号（没有 TCU12 报文）。
+- **D 挡显示具体挡位（D1–D6）**：混动和电动车的 `ELECT_GEAR` 报文里有 `Elect_Gear_Step` 信号，CarrotPilot 也是读它。
+  它在 opendbc 里作为 `CarStateSP.gearStep` 读出，只用于显示，不参与控制。
+  这台车没有燃油车常用的 TCU12 挡位报文。
+  opendbc 的这处改动放在 [wzqvip/opendbc](https://github.com/wzqvip/opendbc) 的 `santafe-tweaks-gear` 分支（基于 `23ca87b`）。
 - **文件**：`selfdrive/ui/sunnypilot/mici/onroad/hud_renderer.py`
 
 ### 10. 识别不到人脸时的红色图标 `DmNoFaceIcon`（comma four）

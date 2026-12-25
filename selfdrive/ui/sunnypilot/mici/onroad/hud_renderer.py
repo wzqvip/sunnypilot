@@ -54,6 +54,10 @@ class HudRendererSP(HudRenderer):
 
     self._curve_speed = 0.
     self._gear = GEAR_TEXT.get(str(ui_state.sm['carState'].gearShifter), '')
+    if self._gear == 'D':
+      step = ui_state.sm['carStateSP'].gearStep
+      if 0 < step < 10:
+        self._gear = f'D{step}'
     if self._show_speeds:
       scc = ui_state.sm['longitudinalPlanSP'].smartCruiseControl
       targets = []
