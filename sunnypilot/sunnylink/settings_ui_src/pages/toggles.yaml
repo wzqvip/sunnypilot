@@ -60,7 +60,12 @@ sections:
     widget: toggle
     title: Show Speed Panel (fork)
     description: Show the current speed, the set speed and, while slowing for a curve, the curve target speed at the
-      top right of the driving view.
+      top right of the driving view, with the gear (P / R / N / D) next to the current speed.
+  - key: DmNoFaceIcon
+    widget: toggle
+    title: Red Icon When Face Not Detected (fork)
+    description: When the driver camera cannot find your face (monitoring falls back to steering wheel touch), draw a red
+      no sign over the driver monitoring icon instead of only greying it out.
 - id: recording
   title: Recording
   description: Camera and audio recording during drives

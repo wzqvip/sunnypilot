@@ -28,6 +28,11 @@ GREY = rl.Color(255, 255, 255, 170)
 ORANGE = rl.Color(255, 159, 28, 255)
 PARAM_READ_FRAMES = 40
 
+GEAR_TEXT = {'park': 'P', 'reverse': 'R', 'neutral': 'N', 'drive': 'D', 'low': 'L', 'sport': 'S', 'eco': 'E', 'manumatic': 'M', 'brake': 'B'}
+GEAR_COLOR = {'P': WHITE, 'R': rl.Color(255, 70, 70, 255), 'N': rl.Color(255, 210, 60, 255)}
+GEAR_DEFAULT_COLOR = rl.Color(70, 220, 110, 255)
+GEAR_SIZE = 56
+
 
 class HudRendererSP(HudRenderer):
   def __init__(self):
@@ -36,6 +41,7 @@ class HudRendererSP(HudRenderer):
     self._show_speeds = False
     self._param_frame = 0
     self._curve_speed = 0.  # display units, 0 = no curve slowdown
+    self._gear = ''
 
   def _update_state(self) -> None:
     super()._update_state()
@@ -46,6 +52,7 @@ class HudRendererSP(HudRenderer):
     self._param_frame += 1
 
     self._curve_speed = 0.
+    self._gear = GEAR_TEXT.get(str(ui_state.sm['carState'].gearShifter), '')
     if self._show_speeds:
       scc = ui_state.sm['longitudinalPlanSP'].smartCruiseControl
       targets = []
@@ -72,8 +79,14 @@ class HudRendererSP(HudRenderer):
       rl.draw_text_ex(font, text, rl.Vector2(right - text_size.x, y_pos), size, 0, color)
       return text_size.y
 
-    # current speed
-    y += draw_right(str(round(self.speed)), self._font_bold, CURRENT_SPEED_SIZE, WHITE, y) - 14
+    # current speed, with the gear to its left
+    speed_text = str(round(self.speed))
+    speed_w = measure_text_cached(self._font_bold, speed_text, CURRENT_SPEED_SIZE).x
+    if self._gear:
+      gear_w = measure_text_cached(self._font_bold, self._gear, GEAR_SIZE).x
+      rl.draw_text_ex(self._font_bold, self._gear, rl.Vector2(right - speed_w - 12 - gear_w, y + (CURRENT_SPEED_SIZE - GEAR_SIZE) / 2),
+                      GEAR_SIZE, 0, GEAR_COLOR.get(self._gear, GEAR_DEFAULT_COLOR))
+    y += draw_right(speed_text, self._font_bold, CURRENT_SPEED_SIZE, WHITE, y) - 14
 
     # set speed (set_speed is in km/h)
     if self.is_cruise_set:

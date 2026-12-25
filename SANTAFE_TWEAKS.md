@@ -111,10 +111,18 @@
 - **做法**：在画面右上角常驻显示三项：
   - 当前车速（大字）；
   - `SET` 设定速度；
-  - 弯道减速时，用橙色显示 `CURVE` 弯道目标速度。
+  - 弯道减速时，用橙色显示 `CURVE` 弯道目标速度；
+  - 当前车速左边显示挡位（P 白色、R 红色、N 黄色、D 绿色）。
 - **文件**：`selfdrive/ui/sunnypilot/mici/onroad/hud_renderer.py`
 
-### 10. sunnylink 设置界面
+### 10. 识别不到人脸时的红色图标 `DmNoFaceIcon`（comma four）
+
+- **目的**：阳光强时驾驶员摄像头经常认不出人脸，原版只把驾驶员图标变灰，不容易注意到。
+- **做法**：识别不到人脸（驾驶员监控改为检测手握方向盘）时，在驾驶员图标上画一个红色禁止符号。
+  只改显示方式，不影响驾驶员监控本身的判断和警告。
+- **文件**：`selfdrive/ui/sunnypilot/mici/onroad/driver_state.py`、`selfdrive/ui/mici/onroad/augmented_road_view.py`
+
+### 11. sunnylink 设置界面
 
 以上设置项都加进了 `sunnypilot/sunnylink/settings_ui_src/pages/`（vehicle / cruise / toggles），
 并用 `tools/compile_settings_ui.py` 重新生成了 `settings_ui.json`，没有改动原有项目。
