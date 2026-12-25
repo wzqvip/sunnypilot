@@ -141,7 +141,16 @@
   重启后生效，需要同时开启 `RecordFront`。
 - **文件**：`system/loggerd/loggerd.h`、`system/loggerd/encoder/encoder.cc`
 
-### 12. sunnylink 设置界面
+### 12. 座舱视频不上传给 comma `BlockDriverCamUploadComma`
+
+- **目的**：座舱视频照常录制，但不上传到 comma 的服务器；行车视频和日志照常上传到 comma。
+- **背景**：comma 的后台上传只自动传小日志（qlog）和低清前摄（qcamera）。
+  完整视频（包括座舱视频 dcamera）只在 comma 服务器通过 athenad 请求时才上传。
+- **做法**：开启后，comma 的 athenad 进程拒绝上传 `dcamera` 文件：新请求直接拒绝，之前已排队的请求在上传前丢弃。
+  sunnylink 的 sunnylinkd 虽然复用同一份上传代码，但不受影响。通过 SSH 拉取文件的方式（例如自建的 homeconnect）也不受影响。
+- **文件**：`system/athena/athenad.py`
+
+### 13. sunnylink 设置界面
 
 以上设置项都加进了 `sunnypilot/sunnylink/settings_ui_src/pages/`（vehicle / cruise / toggles），
 并用 `tools/compile_settings_ui.py` 重新生成了 `settings_ui.json`，没有改动原有项目。

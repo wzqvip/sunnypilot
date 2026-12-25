@@ -128,6 +128,14 @@ dispatcher["echo"] = lambda s: s
 recv_queue: Queue[str] = queue.Queue()
 send_queue: Queue[str] = queue.Queue()
 upload_queue: Queue[UploadItem] = queue.PriorityQueue()
+
+# fork (BlockDriverCamUploadComma): set only in this module's main(), i.e. the comma athenad process.
+# sunnylinkd imports these handlers but runs its own main(), so its uploads are not affected.
+COMMA_ATHENA = False
+
+
+def driver_cam_upload_blocked(path: str) -> bool:
+  return COMMA_ATHENA and os.path.basename(path).startswith("dcamera") and Params().get_bool("BlockDriverCamUploadComma")
 low_priority_send_queue: Queue[str] = queue.Queue()
 log_recv_queue: Queue[str] = queue.Queue()
 cancelled_uploads: set[str] = set()
@@ -276,6 +284,10 @@ def upload_handler(end_event: threading.Event) -> None:
       age = datetime.now() - datetime.fromtimestamp(item.created_at / 1000)
       if age.total_seconds() > MAX_AGE:
         cloudlog.event("athena.upload_handler.expired", item=item, error=True)
+        continue
+
+      if driver_cam_upload_blocked(item.path):
+        cloudlog.event("athena.upload_handler.driver_cam_blocked", fn=item.path)
         continue
 
       # Check if uploading over metered connection is allowed
@@ -441,6 +453,10 @@ def uploadFilesToUrls(files_data: list[UploadFileDict]) -> UploadFilesToUrlRespo
     elif os.path.exists(path_external) or os.path.exists(strip_zst_extension(path_external)):
       path = path_external
     else:
+      failed.append(file.fn)
+      continue
+
+    if driver_cam_upload_blocked(path):
       failed.append(file.fn)
       continue
 
@@ -902,6 +918,8 @@ def backoff(retries: int) -> int:
 
 
 def main(exit_event: threading.Event | None = None):
+  global COMMA_ATHENA
+  COMMA_ATHENA = True
   try:
     set_core_affinity([0, 1, 2, 3])
   except Exception:

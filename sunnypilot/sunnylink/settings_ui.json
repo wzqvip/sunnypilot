@@ -1648,6 +1648,12 @@
               "description": "Record the driver camera at half resolution and 1 Mbps (about 7.5 MB per minute instead of about 37 MB). Driver monitoring is not affected. Takes effect after a reboot."
             },
             {
+              "key": "BlockDriverCamUploadComma",
+              "widget": "toggle",
+              "title": "Keep Driver Camera Off comma Servers (fork)",
+              "description": "Still record the driver camera, but refuse comma connect requests to upload it. Road cameras and logs upload to comma as usual. sunnylink and local access (SSH) are not affected."
+            },
+            {
               "key": "RecordAudio",
               "widget": "toggle",
               "needs_onroad_cycle": true,

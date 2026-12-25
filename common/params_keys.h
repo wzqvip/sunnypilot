@@ -157,6 +157,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"DmNoFaceIcon", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RecordFrontLowBitrate", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"CurveVoiceMargin", {PERSISTENT | BACKUP, INT, "5"}},
+    {"BlockDriverCamUploadComma", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SpeedAdaptiveVolume", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"VoiceGainPercent", {PERSISTENT | BACKUP, INT, "100"}},
     {"SetSpeedFollowGas", {PERSISTENT | BACKUP, BOOL, "0"}},
