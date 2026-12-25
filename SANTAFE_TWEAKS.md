@@ -1,0 +1,98 @@
+# santafe-tweaks：sunnypilot 个人修改版
+
+基于 **sunnypilot v2026.002.005**（源码标签 `v2026.002.005`，对应正式版 `release-mici`），为
+**2023 Hyundai Santa Fe PHEV + comma four** 做的一组小改动。
+
+- 安装地址：`installer.comma.ai/wzqvip/santafe-tweaks`
+- 带完整历史的开发分支：[wzqvip/sunnypilot `santafe-tweaks`](https://github.com/wzqvip/sunnypilot/tree/santafe-tweaks)
+  （`wzqvip/openpilot` 的同名分支是同一份代码的安装快照，因为 comma 安装器只认名为 `openpilot` 的仓库）
+- 车型代码改动：[wzqvip/opendbc `santafe-tweaks`](https://github.com/wzqvip/opendbc/tree/santafe-tweaks)（以子模块引入）
+
+## 为什么要改
+
+之前试过 CarrotPilot。它有几项好用的功能 sunnypilot 没有：更高的转向扭矩上限、设定速度跟随油门、
+起步后自动回到合适的速度、语音提示。但 Carrot 的实验模式经常被模型压速度，导航也不好用，comma connect
+默认禁用，而且是开发分支。
+
+这个分支的目标是：**保留 sunnypilot 稳定、柔和的驾驶表现，只补上这几项功能，并且不碰 panda 安全固件。**
+
+## 改了什么
+
+所有新功能**默认关闭**，不打开就和原版 sunnypilot 完全一样。
+
+### 1. 可调转向扭矩上限 `HyundaiCustomSteerMax`
+
+- **目的**：原版把这台车的 `STEER_MAX` 写死为 255，急弯时转不够。
+- **做法**：新增设置项，范围 0–384，0 表示原厂值。数值通过 `CarParamsSP.steerMaxOverride` 传给 opendbc 的现代车控制器。
+- **上限 384**：这正是原版 panda 安全固件（`safety/modes/hyundai.h` 里的 `HYUNDAI_STEERING_LIMITS`）对这类车已经允许的值，所以只是用足原有余量。
+  超过 384 的数值会被截断。CAN-FD 和 `ALT_LIMITS` 车型不生效。
+- **调整位置**：sunnylink → Vehicle → Hyundai。下一次开车生效。建议从 320 开始逐步增加。
+- **文件**：`common/params_keys.h`、`cereal/custom.capnp`、`sunnypilot/selfdrive/car/interfaces.py`，以及
+  opendbc 的 `car/structs.py`、`sunnypilot/car/interfaces.py`、`car/hyundai/carcontroller.py`
+
+### 2. 设定速度跟随油门 `SetSpeedFollowGas`
+
+- **目的**：踩油门超车或提速后，不用再按按钮调设定速度。
+- **做法**：巡航**已开启**时，踩油门超过设定速度，松开后把当时车速（取整到 1 mph 或 1 km/h）作为新的设定速度。
+  只改设定速度的数值，不会开启或恢复巡航。
+- **调整位置**：sunnylink → Cruise。
+- **文件**：`selfdrive/car/cruise.py`、`sunnypilot/selfdrive/car/cruise_ext.py`
+
+### 3. RES 恢复到限速 `ResumeToSpeedLimit`
+
+- **目的**：停车、踩刹车之后按 RES 恢复巡航，速度应该回到合理的值，而不是很低的旧设定速度。
+- **做法**：按 RES 时，设定速度取下面两者中**较高**的那个。没有限速数据时，就用上一次的设定速度。
+  - 上一次的设定速度；
+  - 当前限速加上 sunnypilot 的限速偏移（`SpeedLimitOffsetType` / `SpeedLimitValueOffset`）。
+- **不变的部分**：SET 键行为不变。开启巡航仍然要司机亲手按键。
+- **调整位置**：sunnylink → Cruise。
+- **文件**：`selfdrive/car/cruise.py`、`sunnypilot/selfdrive/car/cruise_ext.py`
+
+### 4. 中文语音提示 `VoicePrompts`
+
+- **目的**：用简短的中文语音代替"叮"的提示音，听到就知道发生了什么。
+- **调整位置**：sunnylink → Toggles。
+
+| 语音 | 触发条件 |
+|---|---|
+| 辅助驾驶已开启 / 辅助驾驶已退出 | 开启或退出时，替换原来的 engage / disengage 提示音 |
+| 开始变道 | 开始自动变道 |
+| 注意盲区 | 打灯变道时盲区有车（`laneChangeBlocked`） |
+| 绿灯了 / 前车已起步 | sunnypilot 原有的 Green Light Alert / Lead Depart Alert（需要另外打开这两个开关） |
+| 前方停车 | 实验模式下，模型规划在前方停车，并且 60 米内没有前车（红灯、停车牌等；分不出是哪一种） |
+| 弯道减速 | 智能巡航（视觉或地图）因为弯道开始减速 |
+| 限速 65 等 | 限速变化。英制 10–85 mph、公制 20–130 km/h 有对应语音，其他数值说"限速变化" |
+
+- 后三类是**情景语音**，只在没有其他提示音时播放。如果 3 秒内一直没机会播，就丢掉。
+- 语音只影响声音，不影响任何控制。
+- 语音由 Windows 自带的"慧慧"（Microsoft Huihui）合成，格式为 48 kHz 单声道。文件在 `selfdrive/assets/sounds/voice_zh/`，
+  没有放进 LFS，直接存在仓库里。
+- **文件**：`selfdrive/ui/soundd.py`、`sunnypilot/selfdrive/ui/voice_prompts.py`（情景判断逻辑，不依赖消息系统，可以单独测试）
+
+### 5. sunnylink 设置界面
+
+以上 4 个设置项都加进了 `sunnypilot/sunnylink/settings_ui_src/pages/`（vehicle / cruise / toggles），
+并用 `tools/compile_settings_ui.py` 重新生成了 `settings_ui.json`，没有改动原有项目。
+
+## 刻意没有做的
+
+下面这些需要修改 **panda 安全固件**，所以不做：
+
+- 扭矩超过 384（CarrotPilot 能到 409，是因为它改了安全固件）；
+- 踩油门或松刹车后自动开启或恢复巡航（原版规则是纵向控制只能由司机按 SET 或 RES 开启）；
+- soft hold（松刹车后自动用 SCC 保持停车）。
+
+panda 安全固件和 `opendbc/safety/` 保持原版不变。
+
+## 测试情况
+
+- **本地逻辑测试全部通过**：巡航设定速度 8 项、扭矩上限取值 7 项、语音映射 9 项、情景语音 18 项。
+- **数据格式**：新增字段能用 pycapnp 正常加载。
+- **尚未验证**：设备上的完整编译，以及实车效果。这是源码分支，第一次开机需要编译，大约 20–40 分钟。
+
+## 跟进 sunnypilot 新版本
+
+1. 在 [wzqvip/sunnypilot](https://github.com/wzqvip/sunnypilot) 把 `santafe-tweaks` rebase 到新的版本标签上；
+   opendbc 子模块同样 rebase 到新版本对应的提交。
+2. 如果改过 `settings_ui_src`，重新运行 `tools/compile_settings_ui.py`。
+3. 推送开发分支，再把同一份代码以快照形式推到 `wzqvip/openpilot` 的 `santafe-tweaks` 分支，供安装使用。
