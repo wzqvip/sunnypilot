@@ -74,9 +74,9 @@ VOICE_LEAD_DEPART = 1006
 voice_sound_list: dict[int, tuple[str, int | None, float]] = {
   VOICE_ENGAGE: ("voice_zh/engage.wav", 1, MAX_VOLUME),            # 辅助驾驶已开启
   VOICE_DISENGAGE: ("voice_zh/disengage.wav", 1, MAX_VOLUME),      # 辅助驾驶已退出
-  VOICE_BLINDSPOT: ("voice_zh/blindspot.wav", 1, MAX_VOLUME),      # 注意，盲区有车
+  VOICE_BLINDSPOT: ("voice_zh/blindspot.wav", 1, MAX_VOLUME),      # 注意盲区
   VOICE_LANE_CHANGE: ("voice_zh/lane_change.wav", 1, MAX_VOLUME),  # 开始变道
-  VOICE_GREEN_LIGHT: ("voice_zh/green_light.wav", 1, MAX_VOLUME),  # 走了走了
+  VOICE_GREEN_LIGHT: ("voice_zh/green_light.wav", 1, MAX_VOLUME),  # 绿灯了
   VOICE_LEAD_DEPART: ("voice_zh/lead_depart.wav", 1, MAX_VOLUME),  # 前车已起步
 }
 sound_list.update(voice_sound_list)
