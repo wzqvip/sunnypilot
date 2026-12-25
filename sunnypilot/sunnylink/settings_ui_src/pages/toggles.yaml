@@ -36,7 +36,8 @@ sections:
     widget: toggle
     title: Chinese Voice Prompts (fork)
     description: Replace engage, disengage, lane change, blind spot, green light and lead depart sounds with Chinese voice
-      clips. Green light and lead depart prompts also need Green Light Alert / Lead Depart Alert turned on.
+      clips, and announce stops ahead (red light / stop sign, Experimental Mode), curve slowdowns and speed limit changes.
+      Green light and lead depart prompts also need Green Light Alert / Lead Depart Alert turned on.
 - id: recording
   title: Recording
   description: Camera and audio recording during drives

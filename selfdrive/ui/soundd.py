@@ -15,6 +15,7 @@ from openpilot.system import micd
 from openpilot.system.hardware import HARDWARE
 
 from openpilot.sunnypilot.selfdrive.ui.quiet_mode import QuietMode
+from openpilot.sunnypilot.selfdrive.ui.voice_prompts import VoicePrompts, VoiceInputs, MPH_CLIPS, KPH_CLIPS
 
 SAMPLE_RATE = 48000
 SAMPLE_BUFFER = 4096 # (approx 100ms)
@@ -79,7 +80,15 @@ voice_sound_list: dict[int, tuple[str, int | None, float]] = {
   VOICE_GREEN_LIGHT: ("voice_zh/green_light.wav", 1, MAX_VOLUME),  # 绿灯了
   VOICE_LEAD_DEPART: ("voice_zh/lead_depart.wav", 1, MAX_VOLUME),  # 前车已起步
 }
+# situational prompts chosen by VoicePrompts (stop ahead, curve, speed limit), keyed by clip file name
+situational_clips = ["stop_ahead.wav", "curve_ahead.wav", "speed_limit_changed.wav"] + \
+                    [f"limit_mph_{v}.wav" for v in MPH_CLIPS] + [f"limit_kph_{v}.wav" for v in KPH_CLIPS]
+situational_keys: dict[str, int] = {name: 1100 + n for n, name in enumerate(situational_clips)}
+voice_sound_list.update({key: (f"voice_zh/{name}", 1, MAX_VOLUME) for name, key in situational_keys.items()})
 sound_list.update(voice_sound_list)
+
+SccVisionState = custom.LongitudinalPlanSP.SmartCruiseControl.VisionState
+SccMapState = custom.LongitudinalPlanSP.SmartCruiseControl.MapState
 
 
 def voice_prompt_alert(alert_sound: int, alert_type: str, green_light: bool, lead_depart: bool) -> int:
@@ -126,6 +135,10 @@ class Soundd(QuietMode):
     self.selfdrive_timeout_alert = False
     self.voice_prompts = self.params.get_bool("VoicePrompts")
     self.last_e2e_alert = ""
+    self.situational = VoicePrompts()
+    self.pending_voice = 0
+    self.pending_voice_frames = 0
+    self.is_metric = self.params.get_bool("IsMetric")
 
     self.spl_filter_weighted = FirstOrderFilter(0, 2.5, FILTER_DT, initialized=False)
 
@@ -179,6 +192,35 @@ class Soundd(QuietMode):
       self.current_alert = new_alert
       self.current_sound_frame = 0
 
+  def update_situational_voice(self, sm):
+    # drop a situational prompt that could not play within ~3 s (another alert kept the speaker busy)
+    if self.pending_voice:
+      self.pending_voice_frames -= 1
+      if self.pending_voice_frames <= 0:
+        self.pending_voice = 0
+    if not self.voice_prompts or not sm.updated['modelV2']:
+      return
+    ss = sm['selfdriveState']
+    scc = sm['longitudinalPlanSP'].smartCruiseControl
+    resolver = sm['longitudinalPlanSP'].speedLimit.resolver
+    lead = sm['radarState'].leadOne
+    model_v = sm['modelV2'].velocity.x
+    clip = self.situational.update(VoiceInputs(
+      enabled=ss.enabled,
+      experimental_mode=ss.experimentalMode,
+      v_ego=sm['carState'].vEgo,
+      model_end_speed=float(model_v[-1]) if len(model_v) else 99.,
+      lead_status=lead.status,
+      lead_d_rel=lead.dRel,
+      curve_slowdown=scc.vision.state == SccVisionState.entering or scc.map.state == SccMapState.turning,
+      speed_limit=resolver.speedLimit,
+      speed_limit_valid=resolver.speedLimitValid,
+      is_metric=self.is_metric,
+    ))
+    if clip:
+      self.pending_voice = situational_keys.get(clip, 0)
+      self.pending_voice_frames = 60  # soundd loop is 20 Hz
+
   def get_audible_alert(self, sm):
     # green light / lead depart flags are only true for one planner frame, while the e2eChime alert lasts 3 s: latch the kind
     if sm.updated['longitudinalPlanSP']:
@@ -193,6 +235,11 @@ class Soundd(QuietMode):
       if self.voice_prompts:
         new_alert = voice_prompt_alert(new_alert, sm['selfdriveState'].alertType,
                                        self.last_e2e_alert == "green", self.last_e2e_alert == "lead")
+        # situational prompts only play when no other alert wants a sound
+        if new_alert == AudibleAlert.none and self.pending_voice:
+          new_alert = self.pending_voice
+        if self.current_alert == self.pending_voice:
+          self.pending_voice = 0
       self.update_alert(new_alert)
     elif check_selfdrive_timeout_alert(sm):
       self.update_alert(AudibleAlert.warningImmediate)
@@ -216,7 +263,8 @@ class Soundd(QuietMode):
     # sounddevice must be imported after forking processes
     import sounddevice as sd
 
-    sm = messaging.SubMaster(['selfdriveState', 'selfdriveStateSP', 'soundPressure', 'longitudinalPlanSP'])
+    sm = messaging.SubMaster(['selfdriveState', 'selfdriveStateSP', 'soundPressure', 'longitudinalPlanSP',
+                              'modelV2', 'carState', 'radarState'])
 
     with self.get_stream(sd) as stream:
       rk = Ratekeeper(20)
@@ -228,6 +276,9 @@ class Soundd(QuietMode):
         self.load_param()
         if self._frame % 50 == 0:
           self.voice_prompts = self.params.get_bool("VoicePrompts")
+          self.is_metric = self.params.get_bool("IsMetric")
+
+        self.update_situational_voice(sm)
 
         # Always update volume, even when alert is playing
         if sm.updated['soundPressure']:
