@@ -8,6 +8,7 @@ See the LICENSE.md file in the root directory for more details.
 from cereal import messaging, custom
 from opendbc.car import structs
 from openpilot.common.constants import CV
+from openpilot.common.params import Params
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.sunnypilot.selfdrive.controls.lib.dec.dec import DynamicExperimentalController
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
@@ -35,6 +36,11 @@ class LongitudinalPlannerSP:
 
     self.output_v_target = 0.
     self.output_a_target = 0.
+
+    # fork: scale the planner's max cruise acceleration (100 = stock), re-read every ~5 s
+    self.params = Params()
+    self.accel_limit_scale = 1.0
+    self.params_frame = 0
 
   def is_e2e(self, sm: messaging.SubMaster) -> bool:
     experimental_mode = sm['selfdriveState'].experimentalMode
@@ -73,7 +79,17 @@ class LongitudinalPlannerSP:
     self.output_v_target, self.output_a_target = targets[self.source]
     return self.output_v_target, self.output_a_target
 
+  def read_accel_limit(self) -> None:
+    try:
+      percent = int(self.params.get("AccelLimitPercent", return_default=True))
+    except (TypeError, ValueError):
+      percent = 100
+    self.accel_limit_scale = min(max(percent, 50), 100) / 100.
+
   def update(self, sm: messaging.SubMaster) -> None:
+    if self.params_frame % 100 == 0:
+      self.read_accel_limit()
+    self.params_frame += 1
     self.events_sp.clear()
     self.dec.update(sm)
     self.e2e_alerts_helper.update(sm, self.events_sp)

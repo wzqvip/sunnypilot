@@ -82,7 +82,16 @@
 - **调整位置**：sunnylink → Toggles。不需要打开 `VoicePrompts` 也会工作。
 - **文件**：`sunnypilot/selfdrive/ui/voice_prompts.py`、`selfdrive/ui/soundd.py`
 
-### 6. sunnylink 设置界面
+### 6. 最大加速度 `AccelLimitPercent`（默认 100）
+
+- **目的**：原版巡航起步和加速偏猛，想要柔和一些。
+- **做法**：把规划器的最大巡航加速度乘以这个百分比（50–100，100 = 原版）。
+  原版上限是：静止时 1.6 m/s²，36 km/h 时 1.2，90 km/h 时 0.8，144 km/h 时 0.6。
+  普通模式和实验模式都受这个上限约束。**只限制加速，不影响刹车。**
+- **调整位置**：sunnylink → Cruise → Set Speed Behavior。开车时也能改，约 5 秒内生效。
+- **文件**：`sunnypilot/selfdrive/controls/lib/longitudinal_planner.py`、`selfdrive/controls/lib/longitudinal_planner.py`
+
+### 7. sunnylink 设置界面
 
 以上设置项都加进了 `sunnypilot/sunnylink/settings_ui_src/pages/`（vehicle / cruise / toggles），
 并用 `tools/compile_settings_ui.py` 重新生成了 `settings_ui.json`，没有改动原有项目。

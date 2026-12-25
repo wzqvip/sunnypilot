@@ -151,6 +151,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"CompletedSunnylinkConsentVersion", {PERSISTENT, STRING, "0"}},
     {"CustomAccIncrementsEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"ResumeToSpeedLimit", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"AccelLimitPercent", {PERSISTENT | BACKUP, INT, "100"}},
     {"SetSpeedFollowGas", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"VoicePrompts", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"DisengagedCollisionVoice", {PERSISTENT | BACKUP, BOOL, "1"}},

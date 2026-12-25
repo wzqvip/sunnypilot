@@ -75,6 +75,16 @@ sections:
       becomes the new set speed.
     enablement:
     - $ref: '#/macros/longitudinal'
+  - key: AccelLimitPercent
+    widget: option
+    title: Max Acceleration (fork)
+    description: Percent of the stock maximum cruise acceleration (100 = stock, 1.6 m/s2 from a stop). Lower is gentler.
+      Braking is not affected.
+    min: 50
+    max: 100
+    step: 5
+    enablement:
+    - $ref: '#/macros/longitudinal'
 - id: custom_acc_increments
   title: Custom ACC Speed Intervals
   description: ''
