@@ -63,6 +63,43 @@ if HARDWARE.get_device_type() == "tizi":
     AudibleAlert.disengage: ("disengage_tizi.wav", 1, MAX_VOLUME),
   })
 
+# sunnypilot fork: Chinese voice prompts (clips from CarrotPilot, MIT), used when the VoicePrompts param is on.
+# Keys live far outside the AudibleAlert / AudibleAlertSP enum ranges so they can never collide.
+VOICE_ENGAGE = 1001
+VOICE_DISENGAGE = 1002
+VOICE_BLINDSPOT = 1003
+VOICE_LANE_CHANGE = 1004
+VOICE_GREEN_LIGHT = 1005
+VOICE_LEAD_DEPART = 1006
+voice_sound_list: dict[int, tuple[str, int | None, float]] = {
+  VOICE_ENGAGE: ("voice_zh/audio_engage.wav", 1, MAX_VOLUME),
+  VOICE_DISENGAGE: ("voice_zh/audio_disengage.wav", 1, MAX_VOLUME),
+  VOICE_BLINDSPOT: ("voice_zh/audio_car_watchout.wav", 1, MAX_VOLUME),
+  VOICE_LANE_CHANGE: ("voice_zh/audio_lane_change.wav", 1, MAX_VOLUME),
+  VOICE_GREEN_LIGHT: ("voice_zh/traffic_sign_green.wav", 1, MAX_VOLUME),
+  VOICE_LEAD_DEPART: ("voice_zh/traffic_sign_changed.wav", 1, MAX_VOLUME),
+}
+sound_list.update(voice_sound_list)
+
+
+def voice_prompt_alert(alert_sound: int, alert_type: str, green_light: bool, lead_depart: bool) -> int:
+  """Map an alert to a voice clip. Returns the original alert_sound when there is no voice for it."""
+  event = alert_type.split("/", 1)[0]
+  if alert_sound == AudibleAlert.engage:
+    return VOICE_ENGAGE
+  if alert_sound == AudibleAlert.disengage:
+    return VOICE_DISENGAGE
+  if event == "laneChangeBlocked":
+    return VOICE_BLINDSPOT
+  if event == "laneChange":
+    return VOICE_LANE_CHANGE
+  if event == "e2eChime":
+    if green_light:
+      return VOICE_GREEN_LIGHT
+    if lead_depart:
+      return VOICE_LEAD_DEPART
+  return alert_sound
+
 def check_selfdrive_timeout_alert(sm):
   ss_missing = time.monotonic() - sm.recv_time['selfdriveState']
 
@@ -87,6 +124,8 @@ class Soundd(QuietMode):
     self.ramp_start_time = 0.
 
     self.selfdrive_timeout_alert = False
+    self.voice_prompts = self.params.get_bool("VoicePrompts")
+    self.last_e2e_alert = ""
 
     self.spl_filter_weighted = FirstOrderFilter(0, 2.5, FILTER_DT, initialized=False)
 
@@ -141,8 +180,19 @@ class Soundd(QuietMode):
       self.current_sound_frame = 0
 
   def get_audible_alert(self, sm):
+    # green light / lead depart flags are only true for one planner frame, while the e2eChime alert lasts 3 s: latch the kind
+    if sm.updated['longitudinalPlanSP']:
+      e2e_alerts = sm['longitudinalPlanSP'].e2eAlerts
+      if e2e_alerts.greenLightAlert:
+        self.last_e2e_alert = "green"
+      elif e2e_alerts.leadDepartAlert:
+        self.last_e2e_alert = "lead"
+
     if sm.updated['selfdriveState']:
       new_alert = sm['selfdriveState'].alertSound.raw
+      if self.voice_prompts:
+        new_alert = voice_prompt_alert(new_alert, sm['selfdriveState'].alertType,
+                                       self.last_e2e_alert == "green", self.last_e2e_alert == "lead")
       self.update_alert(new_alert)
     elif check_selfdrive_timeout_alert(sm):
       self.update_alert(AudibleAlert.warningImmediate)
@@ -166,7 +216,7 @@ class Soundd(QuietMode):
     # sounddevice must be imported after forking processes
     import sounddevice as sd
 
-    sm = messaging.SubMaster(['selfdriveState', 'selfdriveStateSP', 'soundPressure'])
+    sm = messaging.SubMaster(['selfdriveState', 'selfdriveStateSP', 'soundPressure', 'longitudinalPlanSP'])
 
     with self.get_stream(sd) as stream:
       rk = Ratekeeper(20)
@@ -176,6 +226,8 @@ class Soundd(QuietMode):
         sm.update(0)
 
         self.load_param()
+        if self._frame % 50 == 0:
+          self.voice_prompts = self.params.get_bool("VoicePrompts")
 
         # Always update volume, even when alert is playing
         if sm.updated['soundPressure']:

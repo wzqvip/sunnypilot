@@ -51,6 +51,8 @@ class VCruiseHelperSP:
     self.custom_acc_enabled = self.params.get_bool("CustomAccIncrementsEnabled")
     self.short_increment = self.params.get("CustomAccShortPressIncrement", return_default=True)
     self.long_increment = self.params.get("CustomAccLongPressIncrement", return_default=True)
+    self.resume_to_speed_limit = self.params.get_bool("ResumeToSpeedLimit")
+    self.set_speed_follow_gas = self.params.get_bool("SetSpeedFollowGas")
 
     self.enable_button_timers = CRUISE_BUTTON_TIMER
 
@@ -68,6 +70,8 @@ class VCruiseHelperSP:
     self.custom_acc_enabled = self.params.get_bool("CustomAccIncrementsEnabled")
     self.short_increment = self.params.get("CustomAccShortPressIncrement", return_default=True)
     self.long_increment = self.params.get("CustomAccLongPressIncrement", return_default=True)
+    self.resume_to_speed_limit = self.params.get_bool("ResumeToSpeedLimit")
+    self.set_speed_follow_gas = self.params.get_bool("SetSpeedFollowGas")
 
   def update_v_cruise_delta(self, long_press: bool, v_cruise_delta: float) -> tuple[bool, float]:
     if not self.custom_acc_enabled:

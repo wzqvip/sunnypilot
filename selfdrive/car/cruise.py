@@ -29,6 +29,13 @@ CRUISE_INTERVAL_SIGN = {
 }
 
 
+def round_to_display_unit_kph(v_kph: float, is_metric: bool) -> float:
+  # round to a whole km/h or mph, returned in km/h
+  if is_metric:
+    return float(round(v_kph))
+  return round(v_kph * CV.KPH_TO_MPH) * CV.MPH_TO_KPH
+
+
 class VCruiseHelper(VCruiseHelperSP):
   def __init__(self, CP, CP_SP):
     VCruiseHelperSP.__init__(self, CP, CP_SP)
@@ -39,12 +46,17 @@ class VCruiseHelper(VCruiseHelperSP):
     self.button_timers = {ButtonType.decelCruise: 0, ButtonType.accelCruise: 0}
     self.button_change_states = {btn: {"standstill": False, "enabled": False} for btn in self.button_timers}
 
+    # sunnypilot fork: set speed follows the gas pedal / resume to speed limit
+    self.gas_pressed_prev = False
+    self.is_metric_last = False
+
   @property
   def v_cruise_initialized(self):
     return self.v_cruise_kph != V_CRUISE_UNSET
 
   def update_v_cruise(self, CS, enabled, is_metric):
     self.v_cruise_kph_last = self.v_cruise_kph
+    self.is_metric_last = is_metric
 
     self.get_minimum_set_speed(is_metric)
 
@@ -54,6 +66,7 @@ class VCruiseHelper(VCruiseHelperSP):
       if not self.CP.pcmCruise or (not self.CP_SP.pcmCruiseSpeed and _enabled):
         # if stock cruise is completely disabled, then we can use our own set speed logic
         self._update_v_cruise_non_pcm(CS, _enabled, is_metric)
+        self._update_v_cruise_follow_gas(CS, _enabled, is_metric)
         self.update_speed_limit_assist_v_cruise_non_pcm()
         self.v_cruise_cluster_kph = self.v_cruise_kph
       else:
@@ -126,6 +139,27 @@ class VCruiseHelper(VCruiseHelperSP):
 
     self.v_cruise_kph = np.clip(round(self.v_cruise_kph, 1), self.v_cruise_min, V_CRUISE_MAX)
 
+  def _update_v_cruise_follow_gas(self, CS, enabled, is_metric):
+    # When the driver overrides with the gas pedal past the set speed and lets go, keep the faster speed as the new set speed.
+    # Only changes the set speed value of an already engaged cruise; it never engages anything.
+    gas_released = self.gas_pressed_prev and not CS.gasPressed
+    self.gas_pressed_prev = CS.gasPressed
+    if not (self.set_speed_follow_gas and enabled and gas_released):
+      return
+
+    v_ego_kph = CS.vEgo * CV.MS_TO_KPH
+    if v_ego_kph <= self.v_cruise_kph:
+      return
+
+    new_v_cruise = round_to_display_unit_kph(v_ego_kph, is_metric)
+    self.v_cruise_kph = float(np.clip(round(new_v_cruise, 1), self.v_cruise_min, V_CRUISE_MAX))
+
+  def _resume_speed_limit_kph(self, is_metric) -> float:
+    # Speed limit incl. the user's Speed Limit offset (SpeedLimitOffsetType / SpeedLimitValueOffset), 0 when unknown
+    if not (self.resume_to_speed_limit and self.has_speed_limit and self.speed_limit_final_last_kph > 0):
+      return 0.
+    return round_to_display_unit_kph(self.speed_limit_final_last_kph, is_metric)
+
   def update_button_timers(self, CS, enabled):
     # increment timer for buttons still pressed
     for k in self.button_timers:
@@ -146,9 +180,16 @@ class VCruiseHelper(VCruiseHelperSP):
     initial_experimental_mode = experimental_mode and not dynamic_experimental_control
     initial = V_CRUISE_INITIAL_EXPERIMENTAL_MODE if initial_experimental_mode else V_CRUISE_INITIAL
 
-    if any(b.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for b in CS.buttonEvents) and self.v_cruise_initialized:
+    resume_pressed = any(b.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for b in CS.buttonEvents)
+    if resume_pressed and self.v_cruise_initialized:
       self.v_cruise_kph = self.v_cruise_kph_last
     else:
       self.v_cruise_kph = int(round(np.clip(CS.vEgo * CV.MS_TO_KPH, initial, V_CRUISE_MAX)))
+
+    # sunnypilot fork: on RES, use the higher of the previous set speed and the speed limit (+ offset)
+    if resume_pressed:
+      speed_limit_kph = self._resume_speed_limit_kph(self.is_metric_last)
+      if speed_limit_kph > self.v_cruise_kph:
+        self.v_cruise_kph = float(np.clip(round(speed_limit_kph, 1), self.v_cruise_min, V_CRUISE_MAX))
 
     self.v_cruise_cluster_kph = self.v_cruise_kph

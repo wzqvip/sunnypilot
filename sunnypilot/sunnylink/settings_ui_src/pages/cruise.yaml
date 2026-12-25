@@ -57,6 +57,24 @@ sections:
         type: capability
         field: has_longitudinal_control
         equals: true
+- id: santafe_set_speed
+  title: Set Speed Behavior (fork)
+  description: ''
+  items:
+  - key: ResumeToSpeedLimit
+    widget: toggle
+    title: Resume to Speed Limit
+    description: When you press RES to resume cruise, use the higher of your previous set speed and the current speed limit
+      plus your Speed Limit offset. Falls back to the previous set speed when no speed limit is known.
+    enablement:
+    - $ref: '#/macros/longitudinal'
+  - key: SetSpeedFollowGas
+    widget: toggle
+    title: Set Speed Follows Accelerator
+    description: While cruise is engaged, if you press the accelerator past the set speed and release it, the faster speed
+      becomes the new set speed.
+    enablement:
+    - $ref: '#/macros/longitudinal'
 - id: custom_acc_increments
   title: Custom ACC Speed Intervals
   description: ''

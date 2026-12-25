@@ -27,6 +27,17 @@ sections:
     enablement:
     - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
+  - key: HyundaiCustomSteerMax
+    widget: option
+    title: Custom Steering Torque Limit (fork)
+    description: 0 = stock limit. Raises the steering torque limit on Hyundai/Kia/Genesis CAN (non CAN FD) cars, capped at
+      384, the limit the stock panda safety already allows. Increase gradually and check for steering faults. Takes effect
+      on the next drive.
+    min: 0
+    max: 384
+    step: 8
+    enablement:
+    - $ref: '#/macros/offroad'
 - id: subaru
   title: Subaru Settings
   description: ''

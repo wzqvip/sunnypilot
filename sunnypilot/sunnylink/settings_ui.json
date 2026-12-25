@@ -648,6 +648,39 @@
           ]
         },
         {
+          "id": "santafe_set_speed",
+          "title": "Set Speed Behavior (fork)",
+          "description": "",
+          "items": [
+            {
+              "key": "ResumeToSpeedLimit",
+              "widget": "toggle",
+              "title": "Resume to Speed Limit",
+              "description": "When you press RES to resume cruise, use the higher of your previous set speed and the current speed limit plus your Speed Limit offset. Falls back to the previous set speed when no speed limit is known.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "SetSpeedFollowGas",
+              "widget": "toggle",
+              "title": "Set Speed Follows Accelerator",
+              "description": "While cruise is engaged, if you press the accelerator past the set speed and release it, the faster speed becomes the new set speed.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            }
+          ]
+        },
+        {
           "id": "custom_acc_increments",
           "title": "Custom ACC Speed Intervals",
           "description": "",
@@ -1512,6 +1545,12 @@
               "widget": "toggle",
               "title": "Use Metric System",
               "description": "Display speed in km/h instead of mph."
+            },
+            {
+              "key": "VoicePrompts",
+              "widget": "toggle",
+              "title": "Chinese Voice Prompts (fork)",
+              "description": "Replace engage, disengage, lane change, blind spot, green light and lead depart sounds with Chinese voice clips. Green light and lead depart prompts also need Green Light Alert / Lead Depart Alert turned on."
             }
           ]
         },
@@ -2107,6 +2146,20 @@
               "type": "capability",
               "field": "has_longitudinal_control",
               "equals": true
+            }
+          ]
+        },
+        {
+          "key": "HyundaiCustomSteerMax",
+          "widget": "option",
+          "title": "Custom Steering Torque Limit (fork)",
+          "description": "0 = stock limit. Raises the steering torque limit on Hyundai/Kia/Genesis CAN (non CAN FD) cars, capped at 384, the limit the stock panda safety already allows. Increase gradually and check for steering faults. Takes effect on the next drive.",
+          "min": 0,
+          "max": 384,
+          "step": 8,
+          "enablement": [
+            {
+              "type": "offroad_only"
             }
           ]
         }
