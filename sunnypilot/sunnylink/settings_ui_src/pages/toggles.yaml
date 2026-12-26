@@ -113,13 +113,15 @@ sections:
     title: Sentry Mode (fork)
     description: After the car has been off for a while, watch the accelerometer for bumps and impacts (and tilting, e.g.
       jacking or towing). On a trigger, record road, wide and cabin video to /data/media/0/sentry for a short clip, then
-      go back to watching. Clips are never uploaded to comma and are kept longer than drive logs. Cameras start about
-      2 seconds after the trigger. Uses about 0.1 W while waiting, about 1 W more while recording.
+      go back to watching. Clips are never uploaded to comma and are kept longer than drive logs. The first frame comes
+      about 2.5 seconds after the bump. Watching adds no measurable power (the parked device draws about 1.3 W from
+      the battery either way); recording draws about 3.3 W. Live power and battery voltage are in
+      /data/media/0/sentry/status.json and power_log.csv.
   - key: SentryCabinMotion
     widget: toggle
     title: Sentry Cabin Camera Motion (fork)
-    description: Also trigger on movement seen by the cabin camera. Keeps the cabin camera running the whole time sentry
-      is armed, which uses noticeably more power.
+    description: Also trigger on movement seen by the cabin camera. Keeps the cameras running the whole time sentry is
+      armed, about 3.5 W instead of 1.3 W (roughly 2.8 Ah over 10 hours instead of 1 Ah).
     enablement:
     - type: param
       key: SentryMode

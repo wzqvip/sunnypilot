@@ -155,6 +155,59 @@
 以上设置项都加进了 `sunnypilot/sunnylink/settings_ui_src/pages/`（vehicle / cruise / toggles），
 并用 `tools/compile_settings_ui.py` 重新生成了 `settings_ui.json`，没有改动原有项目。
 
+### 14. 停车监控（哨兵模式）`SentryMode`（默认关闭）
+
+- **目的**：车熄火后设备仍然通电。利用这段时间，停车被碰撞时自动录下前方、广角和座舱视频。
+- **做法**：
+  - 熄火 `SentryArmDelayMin`（默认 5）分钟后进入监控。监控期间只运行加速度计：
+    IMU 以 26 Hz 低功耗模式工作，数据存进芯片自带的 FIFO，`sentryd` 每 0.25 秒读一次。
+    摄像头、`sensord`、陀螺仪都不开。
+  - 加速度相对缓慢跟踪的基线跳变超过 `SentryJoltMg`（默认 150 mg）时，记为碰撞（jolt）；
+    重力方向慢慢偏转超过 4° 时，记为倾斜（tilt，例如被千斤顶顶起或拖车）。
+  - 触发后，`sentryd` 通过 manager 启动 camerad 和 encoderd，把编码后的视频直接写进
+    `/data/media/0/sentry/<时间>_<类型>/`：`fcamera.hevc`、`ecamera.hevc`、`dcamera.hevc`，另有 `event.json`。
+    每段录 `SentryClipSeconds`（默认 45）秒；录制中再次触发会延长，最长到两倍。录完关掉摄像头，冷却 5 秒后继续监控。
+  - 可选 `SentryCabinMotion`：同时用座舱摄像头检测画面变化（降采样后的帧差）。这需要摄像头一直开着，功耗高很多（见下表），一般不建议开。
+- **保护电瓶**：
+  - 电瓶电压（约 30 秒平均）低于 `SentryMinVoltageMv`（默认 12200 mV，比原版 11.8 V 关机线更严格）时停止监控；录制中也会提前结束。
+  - 监控超过 `SentryMaxArmedHours`（默认 8 小时），或一次停车已经录了 30 段，也停止监控。
+  - 原版的低电压关机和 `MaxTimeOffroad` 关机都不变，照常生效。
+- **功耗和电压监控**（都在 `/data/media/0/sentry/` 里）：
+  - `status.json`：当前状态、电瓶电压（瞬时值、平均值、本次停车最低值）、设备从电瓶取的功率
+    （panda 测得的 12 V 电压 × 电流）、SoM 功率、本次停车累计用电（mAh / Wh）。约 30 秒更新一次。
+  - `power_log.csv`：每分钟一行，记录整个停车过程。超过 512 kB 时轮换为 `power_log.1.csv`。
+  - 每段视频的 `event.json` 里也有这段录制的平均功率、用电量和最低电压。
+- **不会上传给 comma**：`sentry` 文件夹和 `realdata` 同级，不在上传目录里。uploader、athenad 和 sunnylink 只能访问 `realdata`，
+  而且会拒绝带 `..` 的路径。通过 SSH 拉取（homeconnect）不受影响，需要把 `/data/media/0/sentry/` 加进拉取列表。
+- **保留时间更长**：deleter 先删 `realdata` 里的行车录像，只有 `realdata` 已经删空才删哨兵视频。
+  哨兵文件夹总大小上限 10 GB，超过时从最旧的开始删。一段 45 秒的视频约 60 MB。
+- **不影响开车**：只在熄火状态（offroad）运行，上车点火后 manager 立即停掉它。只订阅 `peripheralState`、`managerState`
+  和三路视频编码数据，**不订阅 `carState`**，也不改动 panda 和 opendbc 的安全代码。
+  只有在 manager 报告 `sensord` 没有运行时，才会写 IMU 寄存器；退出时不碰 IMU，`sensord` 启动时会先复位芯片。
+- **摄像头租约**：摄像头的开启请求是一个截止时间（`SentryEncodeUntil` / `SentryCameraUntil`），`sentryd` 每 2 秒续一次（8 秒有效）。
+  所以即使 `sentryd` 意外退出，摄像头也会自己关掉；`sentryd` 崩溃后会自动重启。
+- **测试工具**：`python -m openpilot.sunnypilot.system.sentry.fake_jolt` 用加速度计自带的自检力（约 400 mg）模拟一次碰撞。只能在熄火时用。
+- **调整位置**：sunnylink → Toggles → Sentry Mode。
+- **文件**：`sunnypilot/system/sentry/`（`sentryd.py`、`imu_fifo.py`、`helpers.py`、`fake_jolt.py`、`tests/`）、
+  `system/manager/process_config.py`、`system/loggerd/deleter.py`、`common/params_keys.h`
+
+**实测（2026-12-26，comma four，停车熄火，屏幕关闭，Wi-Fi，电瓶 12.6 V）**
+
+| 状态 | 设备从电瓶取电（中位数） | SoM 功率 |
+|---|---|---|
+| 熄火待机，哨兵关闭 | 1.29 W（约 100 mA） | 0.85 W |
+| 哨兵监控中（只开加速度计） | 1.22 W，与关闭时没有可测出的差别 | 0.87 W（`sentryd` 约占 0.8% CPU） |
+| 录制中（三路摄像头 + 编码） | 3.2–3.5 W（约 270 mA），一段 45 秒约 3.2 mAh | 2.2–2.5 W |
+| 开启座舱画面检测时的监控 | 3.5 W | 2.4 W |
+
+- **漏掉的时间**：从碰撞到检测到 ≤ 0.25 秒；从检测到 manager 启动摄像头 0.37 秒；从检测到第一帧画面 2.2–2.5 秒。
+  所以碰撞后大约 **2.5–3 秒** 才开始有画面，碰撞那一瞬间本身录不到。
+- **电瓶消耗**：监控时约 100 mA，10 小时（`MaxTimeOffroad` 600 分钟）约 1 Ah，大约是一块 45–70 Ah 电瓶的 2%。
+  开启座舱画面检测则约 280 mA，10 小时约 2.8 Ah。
+- 自检模拟碰撞触发了 3 次，3 次都录到了完整可播放的视频。座舱画面检测开启的 90 秒内没有误触发。
+  杀掉 `sentryd` 后摄像头自己关掉了（这是旧的长租约；现在的 8 秒租约会更快）。
+- 没有在真实碰撞、开关车门、风雨等情况下测过灵敏度，`SentryJoltMg` 可能需要按实际情况调整。
+
 ## 刻意没有做的
 
 下面这些需要修改 **panda 安全固件**，所以不做：

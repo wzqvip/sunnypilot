@@ -146,3 +146,11 @@ class TestPower:
     pm = PowerMonitor()
     pm.update_car(0, 0, 0)
     assert pm.v_lpf is None and pm.now()["v_inst"] is None
+
+  def test_som_average_when_window_opens_before_first_sample(self):
+    from openpilot.sunnypilot.system.sentry.helpers import PowerMonitor
+    pm = PowerMonitor()
+    pm.open("s")
+    for i in range(20):
+      pm.update_som(i, 1.0 if i < 10 else 3.0)
+    assert abs(pm.stats("s")["som_w_avg"] - (10 * 1.0 + 9 * 3.0) / 19) < 1e-3  # each reading holds until the next

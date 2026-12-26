@@ -177,6 +177,7 @@ class PowerMonitor:
     self.car_wh = 0.0
     self.car_mah = 0.0
     self.som_wh = 0.0
+    self.som_seconds = 0.0
     self.windows: dict[str, dict] = {}
 
   @property
@@ -207,19 +208,20 @@ class PowerMonitor:
     if self.last_som_t is not None and self.som_w is not None:
       dt = min(max(t - self.last_som_t, 0.0), self.MAX_DT_S)
       self.som_wh += self.som_w * dt / 3600
+      self.som_seconds += dt
     self.last_som_t = t
     self.som_w = watts
 
   def open(self, name: str) -> None:
     self.windows[name] = {"seconds": self.seconds, "car_wh": self.car_wh, "car_mah": self.car_mah,
-                          "som_wh": self.som_wh, "som_t": self.last_som_t, "v_min": self.v_inst}
+                          "som_wh": self.som_wh, "som_seconds": self.som_seconds, "v_min": self.v_inst}
 
   def stats(self, name: str) -> dict:
     w = self.windows[name]
     secs = self.seconds - w["seconds"]
     car_wh = self.car_wh - w["car_wh"]
     som_wh = self.som_wh - w["som_wh"]
-    som_secs = (self.last_som_t - w["som_t"]) if (self.last_som_t is not None and w["som_t"] is not None) else 0.0
+    som_secs = self.som_seconds - w["som_seconds"]
 
     def r(x, n):
       return None if x is None else round(x, n)
