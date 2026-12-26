@@ -1,6 +1,7 @@
 import os
 import operator
 import platform
+import time
 
 from cereal import car, custom
 from openpilot.common.params import Params
@@ -17,6 +18,32 @@ WEBCAM = os.getenv("USE_WEBCAM") is not None
 
 def driverview(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started or params.get_bool("IsDriverViewEnabled")
+
+# fork (SentryMode): parking monitor, offroad only. sentryd asks for the cameras with deadlines
+# (CLOCK_MONOTONIC seconds) that it keeps pushing forward, so they stop by themselves if sentryd dies.
+def sentry_mode(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return not started and params.get_bool("SentryMode")
+
+def _sentry_lease(params: Params, key: str) -> bool:
+  try:
+    until = params.get(key)
+    return until is not None and time.monotonic() < until
+  except Exception:
+    return False
+
+def sentry_encoding(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return sentry_mode(started, params, CP) and _sentry_lease(params, "SentryEncodeUntil")
+
+def sentry_camera(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return sentry_mode(started, params, CP) and (_sentry_lease(params, "SentryEncodeUntil") or
+                                               _sentry_lease(params, "SentryCameraUntil"))
+
+# short-circuit: onroad these never read the sentry params
+def camerad_should_run(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return driverview(started, params, CP) or sentry_camera(started, params, CP)
+
+def encoderd_should_run(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return started or sentry_encoding(started, params, CP)
 
 def notcar(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and CP.notCar
@@ -110,11 +137,11 @@ procs = [
   DaemonProcess("manage_athenad", "system.athena.manage_athenad", "AthenadPid"),
 
   NativeProcess("loggerd", "system/loggerd", ["./loggerd"], logging),
-  NativeProcess("encoderd", "system/loggerd", ["./encoderd"], only_onroad),
+  NativeProcess("encoderd", "system/loggerd", ["./encoderd"], encoderd_should_run),
   NativeProcess("stream_encoderd", "system/loggerd", ["./encoderd", "--stream"], notcar),
   PythonProcess("logmessaged", "system.logmessaged", always_run),
 
-  NativeProcess("camerad", "system/camerad", ["./camerad"], driverview, enabled=not WEBCAM),
+  NativeProcess("camerad", "system/camerad", ["./camerad"], camerad_should_run, enabled=not WEBCAM),
   PythonProcess("webcamerad", "tools.webcam.camerad", driverview, enabled=WEBCAM),
   PythonProcess("proclogd", "system.proclogd", only_onroad, enabled=platform.system() != "Darwin"),
   PythonProcess("journald", "system.journald", only_onroad, platform.system() != "Darwin"),
@@ -182,6 +209,9 @@ procs += [
 
   # locationd
   NativeProcess("locationd_llk", "sunnypilot/selfdrive/locationd", ["./locationd"], only_onroad),
+
+  # fork: parking monitor
+  PythonProcess("sentryd", "sunnypilot.system.sentry.sentryd", sentry_mode, enabled=not PC),
 ]
 
 if os.path.exists("./github_runner.sh"):

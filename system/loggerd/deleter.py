@@ -9,6 +9,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.system.loggerd.config import get_available_bytes, get_available_percent
 from openpilot.system.loggerd.uploader import listdir_by_creation
 from openpilot.system.loggerd.xattr_cache import getxattr
+from openpilot.sunnypilot.system.sentry.helpers import delete_oldest_event, prune_to_quota
 
 MIN_BYTES = 5 * 1024 * 1024 * 1024
 MIN_PERCENT = 10
@@ -54,6 +55,15 @@ def deleter_thread(exit_event: threading.Event):
 
     if out_of_percent or out_of_bytes:
       dirs = listdir_by_creation(Paths.log_root())
+
+      # fork (SentryMode): sentry clips outlive drive logs, they go only once realdata has nothing left
+      if not dirs:
+        deleted = delete_oldest_event()
+        if deleted is not None:
+          cloudlog.warning(f"deleting {deleted}")
+        exit_event.wait(.1 if deleted is not None else 30)
+        continue
+
       preserved_dirs = get_preserved_segments(dirs)
 
       # remove the earliest directory we can
@@ -106,6 +116,11 @@ def deleter_thread(exit_event: threading.Event):
           cloudlog.exception(f"issue deleting {delete_path}")
       exit_event.wait(.1)
     else:
+      try:
+        for d in prune_to_quota():
+          cloudlog.warning(f"deleting sentry event {d} (over quota)")
+      except Exception:
+        cloudlog.exception("issue pruning sentry events")
       exit_event.wait(30)
 
 

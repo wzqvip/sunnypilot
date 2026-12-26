@@ -104,3 +104,85 @@ sections:
     title: Record and Upload Microphone Audio
     description: Record and store microphone audio while driving. The audio will be included in the dashcam video in comma
       connect.
+- id: sentry
+  title: Sentry Mode (fork)
+  description: Parking monitor that records when the parked car is bumped
+  items:
+  - key: SentryMode
+    widget: toggle
+    title: Sentry Mode (fork)
+    description: After the car has been off for a while, watch the accelerometer for bumps and impacts (and tilting, e.g.
+      jacking or towing). On a trigger, record road, wide and cabin video to /data/media/0/sentry for a short clip, then
+      go back to watching. Clips are never uploaded to comma and are kept longer than drive logs. Cameras start about
+      2 seconds after the trigger. Uses about 0.1 W while waiting, about 1 W more while recording.
+  - key: SentryCabinMotion
+    widget: toggle
+    title: Sentry Cabin Camera Motion (fork)
+    description: Also trigger on movement seen by the cabin camera. Keeps the cabin camera running the whole time sentry
+      is armed, which uses noticeably more power.
+    enablement:
+    - type: param
+      key: SentryMode
+      equals: true
+  - key: SentryJoltMg
+    widget: option
+    title: Sentry Bump Sensitivity (fork)
+    description: Trigger when acceleration jumps by more than this many milli-g. Lower is more sensitive. 150 catches a
+      firm push on the car; door slams of cars nearby can reach 50-100.
+    min: 30
+    max: 600
+    step: 10
+    unit: mg
+    enablement:
+    - type: param
+      key: SentryMode
+      equals: true
+  - key: SentryArmDelayMin
+    widget: option
+    title: Sentry Arm Delay (fork)
+    description: Minutes after the car is turned off before sentry starts watching.
+    min: 1
+    max: 60
+    step: 1
+    unit: min
+    enablement:
+    - type: param
+      key: SentryMode
+      equals: true
+  - key: SentryClipSeconds
+    widget: option
+    title: Sentry Clip Length (fork)
+    description: Seconds recorded per trigger. Another bump during a clip extends it, up to twice this length.
+    min: 15
+    max: 120
+    step: 5
+    unit: s
+    enablement:
+    - type: param
+      key: SentryMode
+      equals: true
+  - key: SentryMinVoltageMv
+    widget: option
+    title: Sentry Minimum Battery Voltage (fork)
+    description: Stop watching when the 12 V battery (averaged over about 30 s) drops below this, in millivolts. Stricter
+      than the stock 11.8 V device shutdown.
+    min: 11900
+    max: 13000
+    step: 100
+    unit: mV
+    enablement:
+    - type: param
+      key: SentryMode
+      equals: true
+  - key: SentryMaxArmedHours
+    widget: option
+    title: Sentry Maximum Watch Time (fork)
+    description: Stop watching after this many hours parked. The device still turns itself off after Max Time Offroad.
+    min: 1
+    max: 24
+    step: 1
+    unit: h
+    enablement:
+    - type: param
+      key: SentryMode
+      equals: true

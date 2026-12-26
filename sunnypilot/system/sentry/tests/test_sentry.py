@@ -1,0 +1,106 @@
+import math
+import os
+import random
+
+import numpy as np
+
+from openpilot.sunnypilot.system.sentry.helpers import JoltDetector, MotionDetector, RECORDING_MARKER, angle_deg, \
+                                                       delete_oldest_event, prune_to_quota
+
+G = (0.0, 1000.0, 50.0)  # device mounted on the windshield, gravity mostly on y (mg)
+
+
+def noisy(base, sigma=3.0):
+  return tuple(b + random.gauss(0, sigma) for b in base)
+
+
+def feed(det, samples):
+  return [det.update(s) for s in samples]
+
+
+class TestJolt:
+  def setup_method(self):
+    random.seed(0)
+
+  def test_quiet_car_never_triggers(self):
+    det = JoltDetector(30)
+    out = feed(det, [noisy(G) for _ in range(26 * 600)])  # 10 minutes at 26 Hz
+    assert all(k is None for k, _ in out)
+
+  def test_self_test_step_triggers(self):
+    det = JoltDetector(150)
+    feed(det, [noisy(G) for _ in range(100)])
+    step = (G[0] + 350, G[1] + 425, G[2] + 345)
+    kinds = [k for k, _ in feed(det, [noisy(step) for _ in range(8)])]
+    assert kinds[0] == "jolt"
+
+  def test_threshold_respected(self):
+    det = JoltDetector(150)
+    feed(det, [noisy(G) for _ in range(100)])
+    kinds = [k for k, _ in feed(det, [noisy((G[0] + 80, G[1], G[2])) for _ in range(3)])]
+    assert "jolt" not in kinds
+
+  def test_no_trigger_during_warmup(self):
+    det = JoltDetector(30)
+    out = feed(det, [G] + [(500, 500, 500)] * 10)
+    assert all(k is None for k, _ in out)
+
+  def test_slow_tilt(self):
+    det = JoltDetector(150, tilt_deg=4.0)
+    feed(det, [noisy(G) for _ in range(100)])
+    kinds = []
+    for i in range(26 * 60):  # 8 degrees over one minute, far too slow to be a jolt
+      a = math.radians(8.0 * i / (26 * 60))
+      s = (1000 * math.sin(a), 1000 * math.cos(a), 50.0)
+      kinds.append(det.update(noisy(s))[0])
+    assert "jolt" not in kinds
+    assert kinds.count("tilt") in (1, 2)
+
+  def test_angle(self):
+    assert abs(angle_deg((0, 1, 0), (1, 0, 0)) - 90) < 1e-6
+    assert angle_deg((0, 0, 0), (1, 0, 0)) == 0.0
+
+
+class TestMotion:
+  def test_static_and_moving(self):
+    rng = np.random.default_rng(0)
+    base = rng.integers(40, 200, size=(76, 121), dtype=np.uint8)
+    det = MotionDetector()
+    for _ in range(5):
+      noise = rng.integers(-5, 6, size=base.shape)
+      assert det.update(np.clip(base + noise, 0, 255).astype(np.uint8))[0] is False
+    moved = base.copy()
+    moved[20:60, 30:80] = 255  # a person leaning into the frame
+    assert det.update(moved)[0] is False  # needs two frames
+    assert det.update(moved)[0] is True
+
+  def test_single_flash_ignored(self):
+    base = np.full((76, 121), 100, dtype=np.uint8)
+    det = MotionDetector()
+    det.update(base)
+    det.update(np.full_like(base, 200))
+    assert det.update(base)[0] is False
+
+
+class TestClipFolder:
+  def _event(self, root, name, size, recording=False):
+    d = os.path.join(root, name)
+    os.makedirs(d)
+    with open(os.path.join(d, "fcamera.hevc"), "wb") as f:
+      f.write(b"\0" * size)
+    if recording:
+      open(os.path.join(d, RECORDING_MARKER), "w").close()
+
+  def test_prune_oldest_first_skips_recording(self, tmp_path):
+    root = str(tmp_path)
+    self._event(root, "2026-12-26--01-00-00_jolt", 400)
+    self._event(root, "2026-12-26--02-00-00_jolt", 400)
+    self._event(root, "2026-12-26--03-00-00_jolt", 400, recording=True)
+    open(os.path.join(root, "status.json"), "w").close()
+    assert prune_to_quota(root, max_bytes=500) == ["2026-12-26--01-00-00_jolt", "2026-12-26--02-00-00_jolt"]
+    assert sorted(os.listdir(root)) == ["2026-12-26--03-00-00_jolt", "status.json"]
+    assert delete_oldest_event(root) is None
+
+  def test_missing_root(self, tmp_path):
+    assert prune_to_quota(str(tmp_path / "nope")) == []
+    assert delete_oldest_event(str(tmp_path / "nope")) is None
