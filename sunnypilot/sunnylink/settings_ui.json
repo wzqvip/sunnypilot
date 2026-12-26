@@ -695,6 +695,19 @@
               ]
             },
             {
+              "key": "EarlyStopBrake",
+              "widget": "toggle",
+              "title": "Brake Earlier for Planned Stops (fork)",
+              "description": "Experimental Mode only. When the driving model plans a stop (red light, stop sign), start braking as soon as it does and taper off toward the end, instead of braking late and hard. It can only add braking.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "CurveSlowdownPercent",
               "widget": "option",
               "title": "Curve Slowdown Strength (fork)",
@@ -1618,7 +1631,7 @@
               "key": "HudShowSpeeds",
               "widget": "toggle",
               "title": "Show Speed Panel (fork)",
-              "description": "Show the current speed, the set speed and, while slowing for a curve, the curve target speed at the top right of the driving view, with the gear (P / R / N / D) next to the current speed."
+              "description": "Show the current speed and, while slowing for a curve, the curve target speed at the top right of the driving view, with the gear (P / R / N / D) next to the current speed. The set speed is shown by the MAX box and the car's cluster."
             },
             {
               "key": "HudGapMeters",

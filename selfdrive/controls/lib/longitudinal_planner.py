@@ -163,9 +163,14 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     if self.is_e2e(sm):
       output_a_target = min(output_a_target_e2e, output_a_target_mpc)
       self.output_should_stop = output_should_stop_e2e or output_should_stop_mpc
+      # fork (EarlyStopBrake): can only add braking
+      a_early = self.early_stop.update(self.early_stop_enabled and not reset_state, v_ego, sm['modelV2'])
+      if a_early is not None and a_early < output_a_target:
+        output_a_target = a_early
       if output_a_target < output_a_target_mpc:
         self.mpc.source = LongitudinalPlanSource.e2e
     else:
+      self.early_stop.reset()
       output_a_target = output_a_target_mpc
       self.output_should_stop = output_should_stop_mpc
 

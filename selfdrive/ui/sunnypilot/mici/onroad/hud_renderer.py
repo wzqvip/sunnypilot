@@ -8,7 +8,7 @@ import pyray as rl
 
 from cereal import custom
 from openpilot.common.constants import CV
-from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer, KM_TO_MILE, CRUISE_DISABLED_CHAR
+from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer, KM_TO_MILE
 from openpilot.selfdrive.ui.sunnypilot.onroad.blind_spot_indicators import BlindSpotIndicators
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -33,7 +33,6 @@ ROW_GAP = 14
 M_TO_FT = 3.28084
 LEAD_SLOWER = rl.Color(255, 110, 90, 255)  # lead noticeably slower than us
 WHITE = rl.Color(255, 255, 255, 255)
-SET_COLOR = rl.Color(235, 235, 235, 255)
 SPEED_AT_SET = rl.Color(70, 230, 110, 255)
 CURVE_COLOR = rl.Color(255, 214, 0, 255)
 OUTLINE = rl.Color(0, 0, 0, 170)
@@ -136,13 +135,10 @@ class HudRendererSP(HudRenderer):
     right = rect.x + rect.width - PANEL_MARGIN
     top = rect.y + PANEL_MARGIN
 
-    # set speed in display units (set_speed is in km/h)
+    # set speed in display units (set_speed is in km/h). Not drawn as a column: the stock MAX box and the cluster show it.
     set_speed = 0.
     if self.is_cruise_set:
       set_speed = self.set_speed if ui_state.is_metric else self.set_speed * KM_TO_MILE
-      set_text = str(round(set_speed))
-    else:
-      set_text = CRUISE_DISABLED_CHAR
 
     # current speed: white below the set speed, green once at the set speed while engaged
     at_set_speed = self._engaged and self.is_cruise_set and round(self.speed) >= round(set_speed)
@@ -151,7 +147,6 @@ class HudRendererSP(HudRenderer):
     columns = [(unit, str(round(self.speed)), CURRENT_SPEED_SIZE, SPEED_AT_SET if at_set_speed else WHITE)]
     if self._gear:
       columns.append(("GEAR", self._gear, VALUE_SIZE, GEAR_COLOR.get(self._gear, GEAR_DEFAULT_COLOR)))
-    columns.append(("SET", set_text, VALUE_SIZE, SET_COLOR))
     if self._curve_speed > 0:
       columns.append(("CURVE", str(round(self._curve_speed)), CURRENT_SPEED_SIZE, CURVE_COLOR))
     bottom = self._draw_columns(columns, right, top)

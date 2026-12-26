@@ -85,6 +85,13 @@ sections:
     step: 5
     enablement:
     - $ref: '#/macros/longitudinal'
+  - key: EarlyStopBrake
+    widget: toggle
+    title: Brake Earlier for Planned Stops (fork)
+    description: Experimental Mode only. When the driving model plans a stop (red light, stop sign), start braking as
+      soon as it does and taper off toward the end, instead of braking late and hard. It can only add braking.
+    enablement:
+    - $ref: '#/macros/longitudinal'
   - key: CurveSlowdownPercent
     widget: option
     title: Curve Slowdown Strength (fork)

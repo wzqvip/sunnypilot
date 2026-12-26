@@ -67,8 +67,9 @@ sections:
   - key: HudShowSpeeds
     widget: toggle
     title: Show Speed Panel (fork)
-    description: Show the current speed, the set speed and, while slowing for a curve, the curve target speed at the
-      top right of the driving view, with the gear (P / R / N / D) next to the current speed.
+    description: Show the current speed and, while slowing for a curve, the curve target speed at the top right of the
+      driving view, with the gear (P / R / N / D) next to the current speed. The set speed is shown by the MAX box and the
+      car's cluster.
   - key: HudGapMeters
     widget: toggle
     title: Lead Gap in Meters (fork)

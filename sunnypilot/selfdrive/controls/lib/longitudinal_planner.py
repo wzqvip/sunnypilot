@@ -12,6 +12,7 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.sunnypilot.selfdrive.controls.lib.dec.dec import DynamicExperimentalController
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
+from openpilot.sunnypilot.selfdrive.controls.lib.early_stop import EarlyStop
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
@@ -41,6 +42,10 @@ class LongitudinalPlannerSP:
     self.params = Params()
     self.accel_limit_scale = 1.0
     self.params_frame = 0
+
+    # fork (EarlyStopBrake): brake earlier and more evenly for model-planned stops
+    self.early_stop = EarlyStop()
+    self.early_stop_enabled = False
 
   def is_e2e(self, sm: messaging.SubMaster) -> bool:
     experimental_mode = sm['selfdriveState'].experimentalMode
@@ -89,6 +94,7 @@ class LongitudinalPlannerSP:
   def update(self, sm: messaging.SubMaster) -> None:
     if self.params_frame % 100 == 0:
       self.read_accel_limit()
+      self.early_stop_enabled = self.params.get_bool("EarlyStopBrake")
     self.params_frame += 1
     self.events_sp.clear()
     self.dec.update(sm)
