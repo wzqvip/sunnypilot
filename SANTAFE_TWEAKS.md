@@ -43,8 +43,9 @@
 - **目的**：停车、踩刹车之后按 RES 恢复巡航，速度应该回到合理的值，而不是很低的旧设定速度。
 - **做法**：按 RES 时，设定速度取下面两者中**较高**的那个。没有限速数据时，就用上一次的设定速度。
   - 上一次的设定速度；
-  - 当前限速加上 sunnypilot 的限速偏移（`SpeedLimitOffsetType` / `SpeedLimitValueOffset`）。
-- **不变的部分**：SET 键行为不变。开启巡航仍然要司机亲手按键。
+  - 当前道路限速本身，**不加**限速偏移（`SpeedLimitOffsetType` / `SpeedLimitValueOffset` 只影响行驶中的限速辅助，不影响 RES）。
+    2026-12-26 改：之前加了偏移，偏移设为 +20% 时，在 45 mph 的路上按 RES 会恢复到 54 mph，比刹车前的设定速度高很多。
+- **不变的部分**：SET 键行为不变（巡航未开启时按 SET，设定为当前车速，最低 25 mph）。开启巡航仍然要司机亲手按键。
 - **调整位置**：sunnylink → Cruise。
 - **文件**：`selfdrive/car/cruise.py`、`sunnypilot/selfdrive/car/cruise_ext.py`
 

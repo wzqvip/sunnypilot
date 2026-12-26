@@ -16,7 +16,7 @@
 |---|---|---|---|
 | 转向 | 可调转向扭矩上限（0–384，0 为原厂 255；384 是原版安全固件已允许的值） | `HyundaiCustomSteerMax` | 0 |
 | 纵向 | 踩油门超过设定速度后，设定速度跟随提高 | `SetSpeedFollowGas` | 关 |
-| 纵向 | 按 RES 恢复到道路限速或原设定速度（取较高者） | `ResumeToSpeedLimit` | 关 |
+| 纵向 | 按 RES 恢复到道路限速（不加偏移）或原设定速度（取较高者） | `ResumeToSpeedLimit` | 关 |
 | 纵向 | 最大加速度百分比（50–100） | `AccelLimitPercent` | 100 |
 | 纵向 | 弯道减速力度百分比 | `CurveSlowdownPercent` | 100 |
 | 纵向 | 红灯/停车标志提前刹车：模型一规划停车就开始刹，后段逐渐变轻（仅实验模式，只会增加刹车） | `EarlyStopBrake` | 关 |

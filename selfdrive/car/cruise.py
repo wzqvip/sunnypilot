@@ -155,10 +155,10 @@ class VCruiseHelper(VCruiseHelperSP):
     self.v_cruise_kph = float(np.clip(round(new_v_cruise, 1), self.v_cruise_min, V_CRUISE_MAX))
 
   def _resume_speed_limit_kph(self, is_metric) -> float:
-    # Speed limit incl. the user's Speed Limit offset (SpeedLimitOffsetType / SpeedLimitValueOffset), 0 when unknown
-    if not (self.resume_to_speed_limit and self.has_speed_limit and self.speed_limit_final_last_kph > 0):
+    # The posted speed limit itself, without the user's Speed Limit offset; 0 when unknown
+    if not (self.resume_to_speed_limit and self.has_speed_limit and self.speed_limit_last_kph > 0):
       return 0.
-    return round_to_display_unit_kph(self.speed_limit_final_last_kph, is_metric)
+    return round_to_display_unit_kph(self.speed_limit_last_kph, is_metric)
 
   def update_button_timers(self, CS, enabled):
     # increment timer for buttons still pressed
@@ -186,7 +186,7 @@ class VCruiseHelper(VCruiseHelperSP):
     else:
       self.v_cruise_kph = int(round(np.clip(CS.vEgo * CV.MS_TO_KPH, initial, V_CRUISE_MAX)))
 
-    # sunnypilot fork: on RES, use the higher of the previous set speed and the speed limit (+ offset)
+    # sunnypilot fork: on RES, use the higher of the previous set speed and the posted speed limit (no offset)
     if resume_pressed:
       speed_limit_kph = self._resume_speed_limit_kph(self.is_metric_last)
       if speed_limit_kph > self.v_cruise_kph:

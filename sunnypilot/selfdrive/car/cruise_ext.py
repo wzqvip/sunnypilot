@@ -62,6 +62,7 @@ class VCruiseHelperSP:
     self.has_speed_limit = False
     self.speed_limit_final_last = 0.
     self.speed_limit_final_last_kph = 0.
+    self.speed_limit_last_kph = 0.  # fork: raw speed limit without the user's offset, for RES
     self.prev_speed_limit_final_last_kph = 0.
     self.req_plus = False
     self.req_minus = False
@@ -116,6 +117,7 @@ class VCruiseHelperSP:
     self.has_speed_limit = resolver.speedLimitValid or resolver.speedLimitLastValid
     self.speed_limit_final_last = LP_SP.speedLimit.resolver.speedLimitFinalLast
     self.speed_limit_final_last_kph = self.speed_limit_final_last * CV.MS_TO_KPH
+    self.speed_limit_last_kph = resolver.speedLimitLast * CV.MS_TO_KPH
     self.sla_state = LP_SP.speedLimit.assist.state
     self.req_plus, self.req_minus = compare_cluster_target(self.v_cruise_cluster_kph * CV.KPH_TO_MS,
                                                            self.speed_limit_final_last, is_metric)
