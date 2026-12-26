@@ -1621,6 +1621,12 @@
               "description": "Show the current speed, the set speed and, while slowing for a curve, the curve target speed at the top right of the driving view, with the gear (P / R / N / D) next to the current speed."
             },
             {
+              "key": "HudGapMeters",
+              "widget": "toggle",
+              "title": "Lead Gap in Meters (fork)",
+              "description": "Show the distance to the car ahead in meters even when speeds are shown in mph. Off follows the speed unit."
+            },
+            {
               "key": "DmNoFaceIcon",
               "widget": "toggle",
               "title": "Red Icon When Face Not Detected (fork)",

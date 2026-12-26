@@ -57,6 +57,7 @@ class HudRendererSP(HudRenderer):
     self._lead_dist = 0.  # m, 0 = no lead
     self._lead_speed = 0.  # display units
     self._lead_slower = False
+    self._gap_meters = False
 
   def _update_state(self) -> None:
     super()._update_state()
@@ -64,6 +65,7 @@ class HudRendererSP(HudRenderer):
 
     if self._param_frame % PARAM_READ_FRAMES == 0:
       self._show_speeds = ui_state.params.get_bool("HudShowSpeeds")
+      self._gap_meters = ui_state.params.get_bool("HudGapMeters")
     self._param_frame += 1
 
     self._curve_speed = 0.
@@ -156,7 +158,7 @@ class HudRendererSP(HudRenderer):
 
     # lead car: distance and its speed, second row, only while a lead is tracked
     if self._lead_dist > 0:
-      if ui_state.is_metric:
+      if ui_state.is_metric or self._gap_meters:
         dist_label, dist_text = "GAP M", str(round(self._lead_dist))
       else:
         dist_label, dist_text = "GAP FT", str(round(self._lead_dist * M_TO_FT))
