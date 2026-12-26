@@ -40,21 +40,33 @@ def sentry_camera(started: bool, params: Params, CP: car.CarParams) -> bool:
                                                _sentry_lease(params, "SentryCameraUntil"))
 
 # SentryPreRoll: a second camerad (road camera disabled) + encoderd pair that only runs parked. It and the
-# normal pair never run at the same time: each one starts only once the other has exited, and one that does
-# not exit within _SENTRY_KILL_S of being stopped is SIGKILLed. On ignition the pre-roll pair is stopped
-# (not started) and the normal pair starts on the next manager loop once it is gone.
-_SENTRY_KILL_S = 3.0
-_stopping_since: dict[str, float] = {}
+# normal pair never run at the same time.
+# - Parked -> pre-roll: the pre-roll pair starts on a later manager loop, once the normal pair has exited.
+# - Ignition: the pre-roll pair is listed before the normal pair in procs, so ensure_running stops it (SIGINT)
+#   first; the normal pair's condition then waits for it to exit (about 0.5 s, SIGKILL after _SENTRY_KILL_S)
+#   and the normal pair starts in that same manager loop. Waiting on the next loop instead cost 5.6 s on the
+#   car (2026-12-26), because that loop blocked 5 s on backup_manager's stop.
+_SENTRY_KILL_S = 2.0
 
 def _gone(name: str) -> bool:
   p = managed_processes.get(name)
-  if p is None or p.proc is None or p.proc.exitcode is not None:
-    _stopping_since.pop(name, None)
+  return p is None or p.proc is None or p.proc.exitcode is not None
+
+def _wait_gone(name: str) -> bool:
+  """Wait for a process that is being stopped to exit; SIGKILL it if it takes too long."""
+  if _gone(name):
     return True
-  if p.shutting_down:
-    t0 = _stopping_since.setdefault(name, time.monotonic())
-    if time.monotonic() - t0 > _SENTRY_KILL_S:
-      p.signal(signal.SIGKILL)
+  p = managed_processes[name]
+  if not p.shutting_down:
+    return False  # not asked to stop yet
+  for sig in (None, signal.SIGKILL):
+    if sig is not None:
+      p.signal(sig)
+    t0 = time.monotonic()
+    while p.proc.exitcode is None and time.monotonic() - t0 < _SENTRY_KILL_S:
+      time.sleep(0.01)
+    if p.proc.exitcode is not None:
+      return True
   return False
 
 def sentry_preroll(started: bool, params: Params, CP: car.CarParams) -> bool:
@@ -69,10 +81,10 @@ def encoderd_sentry_should_run(started: bool, params: Params, CP: car.CarParams)
 
 # short-circuit: onroad these never read the sentry params
 def camerad_should_run(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return (driverview(started, params, CP) or sentry_camera(started, params, CP)) and _gone("camerad_sentry")
+  return (driverview(started, params, CP) or sentry_camera(started, params, CP)) and _wait_gone("camerad_sentry")
 
 def encoderd_should_run(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return (started or sentry_encoding(started, params, CP)) and _gone("encoderd_sentry")
+  return (started or sentry_encoding(started, params, CP)) and _wait_gone("encoderd_sentry")
 
 def notcar(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and CP.notCar
@@ -166,15 +178,16 @@ procs = [
   DaemonProcess("manage_athenad", "system.athena.manage_athenad", "AthenadPid"),
 
   NativeProcess("loggerd", "system/loggerd", ["./loggerd"], logging),
+  # fork (SentryPreRoll): parked only, wide + cabin cameras. Listed before encoderd / camerad so that on
+  # ignition they are stopped before the normal pair's conditions run.
+  NativeProcess("camerad_sentry", "system/camerad", ["env", "DISABLE_ROAD=1", "./camerad"], camerad_sentry_should_run,
+                enabled=not WEBCAM and not PC),
+  NativeProcess("encoderd_sentry", "system/loggerd", ["./encoderd"], encoderd_sentry_should_run, enabled=not PC),
   NativeProcess("encoderd", "system/loggerd", ["./encoderd"], encoderd_should_run),
   NativeProcess("stream_encoderd", "system/loggerd", ["./encoderd", "--stream"], notcar),
   PythonProcess("logmessaged", "system.logmessaged", always_run),
 
   NativeProcess("camerad", "system/camerad", ["./camerad"], camerad_should_run, enabled=not WEBCAM),
-  # fork (SentryPreRoll): parked only, wide + cabin cameras
-  NativeProcess("camerad_sentry", "system/camerad", ["env", "DISABLE_ROAD=1", "./camerad"], camerad_sentry_should_run,
-                enabled=not WEBCAM and not PC),
-  NativeProcess("encoderd_sentry", "system/loggerd", ["./encoderd"], encoderd_sentry_should_run, enabled=not PC),
   PythonProcess("webcamerad", "tools.webcam.camerad", driverview, enabled=WEBCAM),
   PythonProcess("proclogd", "system.proclogd", only_onroad, enabled=platform.system() != "Darwin"),
   PythonProcess("journald", "system.journald", only_onroad, platform.system() != "Darwin"),
