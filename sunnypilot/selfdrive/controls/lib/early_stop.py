@@ -19,9 +19,9 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
 STOP_V = 0.5            # model trajectory speed treated as stopped (m/s)
-MIN_V_EGO = 3.0         # below this the stock stopping logic finishes the stop
+MIN_V_EGO = 1.0         # below this the stock stopping logic finishes the stop
 MAX_STOP_DIST = 150.    # ignore stops further than this (m)
-MARGIN = 2.0            # aim this far short of the model's stop point (m)
+MARGIN = 3.5            # aim this far short of the model's stop point (m); on 12-26 that point was at the line
 FRONT_LOAD = 1.15       # >1: brake harder early, taper at the end
 A_MIN = -2.5            # strongest braking this helper asks for (the model/MPC can still ask for more)
 MODEL_BRAKING = -0.2    # the model's own desired accel must be below this
