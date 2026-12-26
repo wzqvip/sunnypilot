@@ -31,6 +31,9 @@ VALUE_TOP_PAD = 0.12  # empty space above the digits inside the font's line box
 COLUMN_GAP = 20
 ROW_GAP = 14
 M_TO_FT = 3.28084
+# HudGapUnit values
+GAP_AUTO, GAP_METERS, GAP_FEET, GAP_SECONDS = 0, 1, 2, 3
+CRUISE_DASH = "\u2013"  # shown for a time gap while nearly stopped
 LEAD_SLOWER = rl.Color(255, 110, 90, 255)  # lead noticeably slower than us
 WHITE = rl.Color(255, 255, 255, 255)
 SPEED_AT_SET = rl.Color(70, 230, 110, 255)
@@ -56,7 +59,8 @@ class HudRendererSP(HudRenderer):
     self._lead_dist = 0.  # m, 0 = no lead
     self._lead_speed = 0.  # display units
     self._lead_slower = False
-    self._gap_meters = False
+    self._gap_unit = GAP_AUTO
+    self._lead_gap_s = 0.  # s, distance / own speed
 
   def _update_state(self) -> None:
     super()._update_state()
@@ -64,7 +68,10 @@ class HudRendererSP(HudRenderer):
 
     if self._param_frame % PARAM_READ_FRAMES == 0:
       self._show_speeds = ui_state.params.get_bool("HudShowSpeeds")
-      self._gap_meters = ui_state.params.get_bool("HudGapMeters")
+      try:
+        self._gap_unit = int(ui_state.params.get("HudGapUnit", return_default=True))
+      except (TypeError, ValueError):
+        self._gap_unit = GAP_AUTO
     self._param_frame += 1
 
     self._curve_speed = 0.
@@ -82,6 +89,7 @@ class HudRendererSP(HudRenderer):
         self._lead_dist = lead.dRel
         self._lead_speed = max(0., lead.vLead) * conversion
         self._lead_slower = lead.vLead < v_ego - 1.5
+        self._lead_gap_s = lead.dRel / v_ego if v_ego > 1. else 0.
       scc = ui_state.sm['longitudinalPlanSP'].smartCruiseControl
       targets = []
       if scc.vision.state in CURVE_VISION_STATES and scc.vision.vTarget > 0:
@@ -153,10 +161,15 @@ class HudRendererSP(HudRenderer):
 
     # lead car: distance and its speed, second row, only while a lead is tracked
     if self._lead_dist > 0:
-      if ui_state.is_metric or self._gap_meters:
-        dist_label, dist_text = "GAP M", str(round(self._lead_dist))
-      else:
+      unit = self._gap_unit
+      if unit == GAP_AUTO:
+        unit = GAP_METERS if ui_state.is_metric else GAP_FEET
+      if unit == GAP_SECONDS:
+        dist_label, dist_text = "GAP S", f"{self._lead_gap_s:.1f}" if self._lead_gap_s > 0 else CRUISE_DASH
+      elif unit == GAP_FEET:
         dist_label, dist_text = "GAP FT", str(round(self._lead_dist * M_TO_FT))
+      else:
+        dist_label, dist_text = "GAP M", str(round(self._lead_dist))
       lead_color = LEAD_SLOWER if self._lead_slower else WHITE
       self._draw_columns([("LEAD", str(round(self._lead_speed)), LEAD_SIZE, lead_color),
                           (dist_label, dist_text, LEAD_SIZE, WHITE)], right, bottom + ROW_GAP)

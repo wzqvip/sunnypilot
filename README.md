@@ -25,7 +25,7 @@
 | 语音 | 巡航退出后前方有碰撞风险时语音提醒（只提醒，不控制） | `DisengagedCollisionVoice` | 开 |
 | 语音 | 语音音量、随车速提高音量 | `VoiceGainPercent`、`SpeedAdaptiveVolume` | 100、关 |
 | 界面 | 右上角速度面板：当前车速（达到设定速度变绿）、挡位 P/R/N/D1–D6、弯道目标速度 `CURVE`；有前车时显示前车速度和车距 | `HudShowSpeeds` | 关 |
-| 界面 | 车距固定用米显示（车速仍用 mph） | `HudGapMeters` | 关 |
+| 界面 | 车距显示单位：自动（跟随速度单位）/ 米 / 英尺 / 秒（时距） | `HudGapUnit` | 自动 |
 | 界面 | 识别不到人脸时，驾驶员监控图标显示红色禁止符号 | `DmNoFaceIcon` | 关 |
 | 录像 | 座舱视频改为 1 Mbps 低码率（约 7.5 MB/分钟，原来约 38 MB） | `RecordFrontLowBitrate` | 关 |
 | 上传 | 座舱视频不上传给 comma（行车视频照常；sunnylink 和 SSH 拉取不受影响） | `BlockDriverCamUploadComma` | 关 |

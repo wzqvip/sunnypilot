@@ -70,10 +70,20 @@ sections:
     description: Show the current speed and, while slowing for a curve, the curve target speed at the top right of the
       driving view, with the gear (P / R / N / D) next to the current speed. The set speed is shown by the MAX box and the
       car's cluster.
-  - key: HudGapMeters
-    widget: toggle
-    title: Lead Gap in Meters (fork)
-    description: Show the distance to the car ahead in meters even when speeds are shown in mph. Off follows the speed unit.
+  - key: HudGapUnit
+    widget: multiple_button
+    title: Lead Gap Unit (fork)
+    description: How the gap to the car ahead is shown. Auto follows the speed unit (feet with mph, meters with km/h).
+      Seconds is the time gap, distance divided by your speed.
+    options:
+    - value: 0
+      label: Auto
+    - value: 1
+      label: Meters
+    - value: 2
+      label: Feet
+    - value: 3
+      label: Seconds
   - key: DmNoFaceIcon
     widget: toggle
     title: Red Icon When Face Not Detected (fork)
