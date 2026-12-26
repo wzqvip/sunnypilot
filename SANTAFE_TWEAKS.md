@@ -244,6 +244,22 @@
 - **文件**：`sunnypilot/selfdrive/controls/lib/early_stop.py`、`selfdrive/controls/lib/longitudinal_planner.py`、
   `sunnypilot/selfdrive/controls/lib/longitudinal_planner.py`
 
+### 16. 刹车力度不足补偿 `BrakeShortfallComp`（默认关闭）
+
+- **目的**：这台车的纵向请求直接交给车上的 SCC，没有反馈（现代车型没有设 `longitudinalTuning` 的 PID 参数，
+  执行器命令就等于规划的 `aTarget`）。12 月 26 日跟着前车停下的几次里，规划要求约 −2.6 m/s²，车实际只做到 −2.0 到 −2.2，
+  后半段离前车越来越近，驾驶员踩刹车接管。
+- **实测**（同一天第 17–18 段的重刹）：车在请求后约 0.2 s 开始响应，响应时间常数约 0.1 s，实际减速度约为请求的 87%。
+- **做法**：
+  - 用 0.25 s 前的规划目标，经过 0.2 s 的正常响应滞后，算出"正常的车应该达到的减速度"，和实际的 `aEgo` 比较。
+  - 请求比 −1 m/s² 更重、车速高于 2 m/s 时，如果实际减速比应有的少（超过 0.15 m/s² 的死区），
+    就把差值积分成额外的刹车请求（每秒 3 倍差值），最多加 0.6 m/s²。请求结束后约 0.3 s 内衰减掉。
+  - 只会增加刹车，不会增加加速。车速低于 2 m/s 后交给原有的停车逻辑。
+- **模拟**（按实测的车：0.2 s 延迟、0.1 s 滞后、87%）：目标 −2.6 时，实际从 −2.26 提高到约 −2.54，1–1.5 s 内到位；
+  如果车能做到 100%，几乎不加（最多 0.02）。
+- **文件**：`sunnypilot/selfdrive/controls/lib/brake_comp.py`、`selfdrive/controls/lib/longitudinal_planner.py`、
+  `sunnypilot/selfdrive/controls/lib/longitudinal_planner.py`
+
 ## 刻意没有做的
 
 下面这些需要修改 **panda 安全固件**，所以不做：

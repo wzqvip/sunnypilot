@@ -708,6 +708,19 @@
               ]
             },
             {
+              "key": "BrakeShortfallComp",
+              "widget": "toggle",
+              "title": "Brake Shortfall Compensation (fork)",
+              "description": "When braking harder than 1 m/s2 and the car slows less than asked, request up to 0.6 m/s2 more braking until it catches up. It only adds braking and is off below about 4 mph.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "CurveSlowdownPercent",
               "widget": "option",
               "title": "Curve Slowdown Strength (fork)",

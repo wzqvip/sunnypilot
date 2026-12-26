@@ -20,6 +20,7 @@
 | 纵向 | 最大加速度百分比（50–100） | `AccelLimitPercent` | 100 |
 | 纵向 | 弯道减速力度百分比 | `CurveSlowdownPercent` | 100 |
 | 纵向 | 红灯/停车标志提前刹车：模型一规划停车就开始刹，后段逐渐变轻（仅实验模式，只会增加刹车） | `EarlyStopBrake` | 关 |
+| 纵向 | 刹车力度不足补偿：车实际减速不够时多请求最多 0.6 m/s²（只会增加刹车） | `BrakeShortfallComp` | 关 |
 | 语音 | 中文语音提示：开启/退出、变道、注意盲区、前方停车、弯道减速、限速变化等 | `VoicePrompts` | 关 |
 | 语音 | 弯道语音只在弯道速度比当前和设定速度都低一定值时播报 | `CurveVoiceMargin` | 5 |
 | 语音 | 巡航退出后前方有碰撞风险时语音提醒（只提醒，不控制） | `DisengagedCollisionVoice` | 开 |
