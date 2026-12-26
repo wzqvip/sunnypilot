@@ -20,9 +20,18 @@ CURVE_MAP_STATES = (SccMapState.turning,)
 
 # fork (HudShowSpeeds): speed panel at the top right of the camera view:
 # current speed, set speed, and the curve target speed while smart cruise control slows for a curve
-PANEL_MARGIN = 14
+PANEL_MARGIN = 10
 CURRENT_SPEED_SIZE = 84
-SMALL_SIZE = 34
+VALUE_SIZE = 60
+LEAD_SIZE = 44
+LABEL_SIZE = 26
+LABEL_COLOR = rl.Color(220, 220, 220, 255)
+VALUE_HEIGHT = 0.78  # visible digit height relative to the font size (Inter)
+VALUE_TOP_PAD = 0.12  # empty space above the digits inside the font's line box
+COLUMN_GAP = 20
+ROW_GAP = 14
+M_TO_FT = 3.28084
+LEAD_SLOWER = rl.Color(255, 110, 90, 255)  # lead noticeably slower than us
 WHITE = rl.Color(255, 255, 255, 255)
 SET_COLOR = rl.Color(235, 235, 235, 255)
 SPEED_AT_SET = rl.Color(70, 230, 110, 255)
@@ -35,8 +44,6 @@ PARAM_READ_FRAMES = 40
 GEAR_TEXT = {'park': 'P', 'reverse': 'R', 'neutral': 'N', 'drive': 'D', 'low': 'L', 'sport': 'S', 'eco': 'E', 'manumatic': 'M', 'brake': 'B'}
 GEAR_COLOR = {'P': WHITE, 'R': rl.Color(255, 80, 80, 255), 'N': rl.Color(255, 150, 60, 255)}
 GEAR_DEFAULT_COLOR = rl.Color(110, 190, 255, 255)  # D / D1..D6
-GEAR_SIZE = 56
-CURVE_GAP = 28
 
 
 class HudRendererSP(HudRenderer):
@@ -47,6 +54,9 @@ class HudRendererSP(HudRenderer):
     self._param_frame = 0
     self._curve_speed = 0.  # display units, 0 = no curve slowdown
     self._gear = ''
+    self._lead_dist = 0.  # m, 0 = no lead
+    self._lead_speed = 0.  # display units
+    self._lead_slower = False
 
   def _update_state(self) -> None:
     super()._update_state()
@@ -62,7 +72,15 @@ class HudRendererSP(HudRenderer):
       step = ui_state.sm['carStateSP'].gearStep
       if 0 < step < 10:
         self._gear = f'D{step}'
+    self._lead_dist = 0.
     if self._show_speeds:
+      lead = ui_state.sm['radarState'].leadOne
+      if lead.status and lead.dRel > 0:
+        conversion = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
+        v_ego = ui_state.sm['carState'].vEgo
+        self._lead_dist = lead.dRel
+        self._lead_speed = max(0., lead.vLead) * conversion
+        self._lead_slower = lead.vLead < v_ego - 1.5
       scc = ui_state.sm['longitudinalPlanSP'].smartCruiseControl
       targets = []
       if scc.vision.state in CURVE_VISION_STATES and scc.vision.vTarget > 0:
@@ -85,56 +103,66 @@ class HudRendererSP(HudRenderer):
       rl.draw_text_ex(font, text, rl.Vector2(pos.x + dx, pos.y + dy), size, 0, OUTLINE)
     rl.draw_text_ex(font, text, pos, size, 0, color)
 
+  def _measure_column(self, label: str, value: str, value_size: int) -> tuple[float, float, float]:
+    label_size = measure_text_cached(self._font_semi_bold, label, LABEL_SIZE)
+    value_dim = measure_text_cached(self._font_bold, value, value_size)
+    return max(label_size.x, value_dim.x), label_size.x, value_dim.x
+
+  def _draw_columns(self, columns: list, right: float, top: float) -> float:
+    """Draw columns right to left: small label on top, value below, both centered. Returns the bottom y."""
+    layout = []
+    x = right
+    bottom = top
+    for label, value, value_size, color in columns:
+      width, label_w, value_w = self._measure_column(label, value, value_size)
+      cx = x - width / 2
+      layout.append((cx, label, label_w, value, value_w, value_size, color))
+      bottom = max(bottom, top + LABEL_SIZE + value_size * VALUE_HEIGHT)
+      x -= width + COLUMN_GAP
+    left = x + COLUMN_GAP
+
+    pad = 10
+    rl.draw_rectangle_rounded(rl.Rectangle(left - pad, top - 4, right - left + 2 * pad, bottom - top + pad), 0.25, 8, BACKDROP)
+    for cx, label, label_w, value, value_w, value_size, color in layout:
+      self._draw_text(self._font_semi_bold, label, rl.Vector2(cx - label_w / 2, top), LABEL_SIZE, LABEL_COLOR)
+      # values share a baseline so mixed sizes line up along the bottom
+      value_y = bottom - value_size * VALUE_HEIGHT - value_size * VALUE_TOP_PAD
+      self._draw_text(self._font_bold, value, rl.Vector2(cx - value_w / 2, value_y), value_size, color)
+    return bottom
+
   def _draw_speed_panel(self, rect: rl.Rectangle) -> None:
     right = rect.x + rect.width - PANEL_MARGIN
-    top = rect.y + PANEL_MARGIN - 8
+    top = rect.y + PANEL_MARGIN
 
     # set speed in display units (set_speed is in km/h)
     set_speed = 0.
     if self.is_cruise_set:
       set_speed = self.set_speed if ui_state.is_metric else self.set_speed * KM_TO_MILE
-      set_text = f"SET {round(set_speed)}"
+      set_text = str(round(set_speed))
     else:
-      set_text = f"SET {CRUISE_DISABLED_CHAR}"
+      set_text = CRUISE_DISABLED_CHAR
 
     # current speed: white below the set speed, green once at the set speed while engaged
-    speed_text = str(round(self.speed))
     at_set_speed = self._engaged and self.is_cruise_set and round(self.speed) >= round(set_speed)
-    speed_color = SPEED_AT_SET if at_set_speed else WHITE
+    unit = "KM/H" if ui_state.is_metric else "MPH"
 
-    # measure everything first so the backdrop can cover the whole panel
-    speed_size = measure_text_cached(self._font_bold, speed_text, CURRENT_SPEED_SIZE)
-    set_size = measure_text_cached(self._font_semi_bold, set_text, SMALL_SIZE)
-    gear_w = measure_text_cached(self._font_bold, self._gear, GEAR_SIZE).x if self._gear else 0.
-    speed_left = right - speed_size.x
-    gear_left = speed_left - (12 + gear_w if self._gear else 0.)
-    panel_left = min(gear_left, right - set_size.x)
-    panel_bottom = top + speed_size.y - 14 + set_size.y
-
-    curve_text = str(round(self._curve_speed)) if self._curve_speed > 0 else ""
-    if curve_text:
-      num_size = measure_text_cached(self._font_bold, curve_text, CURRENT_SPEED_SIZE)
-      label_size = measure_text_cached(self._font_semi_bold, "CURVE", SMALL_SIZE)
-      block_w = max(num_size.x, label_size.x)
-      curve_cx = gear_left - CURVE_GAP - block_w / 2
-      panel_left = min(panel_left, curve_cx - block_w / 2)
-      panel_bottom = max(panel_bottom, top + label_size.y - 14 + num_size.y)
-
-    pad = 10
-    backdrop = rl.Rectangle(panel_left - pad, top - 2, right - panel_left + 2 * pad, panel_bottom - top + pad)
-    rl.draw_rectangle_rounded(backdrop, 0.25, 8, BACKDROP)
-
+    columns = [(unit, str(round(self.speed)), CURRENT_SPEED_SIZE, SPEED_AT_SET if at_set_speed else WHITE)]
     if self._gear:
-      self._draw_text(self._font_bold, self._gear, rl.Vector2(gear_left, top + (CURRENT_SPEED_SIZE - GEAR_SIZE) / 2), GEAR_SIZE,
-                      GEAR_COLOR.get(self._gear, GEAR_DEFAULT_COLOR))
-    self._draw_text(self._font_bold, speed_text, rl.Vector2(speed_left, top), CURRENT_SPEED_SIZE, speed_color)
-    self._draw_text(self._font_semi_bold, set_text, rl.Vector2(right - set_size.x, top + speed_size.y - 14), SMALL_SIZE, SET_COLOR)
+      columns.append(("GEAR", self._gear, VALUE_SIZE, GEAR_COLOR.get(self._gear, GEAR_DEFAULT_COLOR)))
+    columns.append(("SET", set_text, VALUE_SIZE, SET_COLOR))
+    if self._curve_speed > 0:
+      columns.append(("CURVE", str(round(self._curve_speed)), CURRENT_SPEED_SIZE, CURVE_COLOR))
+    bottom = self._draw_columns(columns, right, top)
 
-    # curve target speed: big yellow number (same size as the current speed), "CURVE" label above it
-    if curve_text:
-      self._draw_text(self._font_semi_bold, "CURVE", rl.Vector2(curve_cx - label_size.x / 2, top), SMALL_SIZE, CURVE_COLOR)
-      self._draw_text(self._font_bold, curve_text, rl.Vector2(curve_cx - num_size.x / 2, top + label_size.y - 14),
-                      CURRENT_SPEED_SIZE, CURVE_COLOR)
+    # lead car: distance and its speed, second row, only while a lead is tracked
+    if self._lead_dist > 0:
+      if ui_state.is_metric:
+        dist_label, dist_text = "GAP M", str(round(self._lead_dist))
+      else:
+        dist_label, dist_text = "GAP FT", str(round(self._lead_dist * M_TO_FT))
+      lead_color = LEAD_SLOWER if self._lead_slower else WHITE
+      self._draw_columns([("LEAD", str(round(self._lead_speed)), LEAD_SIZE, lead_color),
+                          (dist_label, dist_text, LEAD_SIZE, WHITE)], right, bottom + ROW_GAP)
 
   def _has_blind_spot_detected(self) -> bool:
 
