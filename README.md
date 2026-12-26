@@ -1,6 +1,42 @@
-> **santafe-tweaks（个人修改版）**：基于 sunnypilot v2026.002.005，为 2023 Santa Fe PHEV + comma four 增加了可调扭矩上限（最高 384）、
-> 设定速度跟随油门、RES 恢复到限速、中文语音提示、巡航退出后的防撞语音。panda 安全固件未修改，新功能默认关闭。
-> 改动内容和目的见 [SANTAFE_TWEAKS.md](SANTAFE_TWEAKS.md)。安装：`installer.comma.ai/wzqvip/santafe-tweaks`
+# santafe-tweaks（sunnypilot 个人修改版）
+
+基于 **sunnypilot v2026.002.005**，为 **2023 Hyundai Santa Fe PHEV（CAN）+ comma four** 做的修改。
+每项改动的目的、做法、涉及文件和测试情况见 **[SANTAFE_TWEAKS.md](SANTAFE_TWEAKS.md)**。
+
+- **安装**：在 comma 设备上输入 `installer.comma.ai/wzqvip/santafe-tweaks`
+- **开发分支**：[wzqvip/sunnypilot `santafe-tweaks`](https://github.com/wzqvip/sunnypilot/tree/santafe-tweaks)
+  （[wzqvip/openpilot](https://github.com/wzqvip/openpilot/tree/santafe-tweaks) 的同名分支是同一份代码的安装快照）
+- **opendbc 子模块**：[wzqvip/opendbc](https://github.com/wzqvip/opendbc)，只加了扭矩上限参数和挡位读取（仅显示用）
+- **panda 安全固件和 `opendbc/safety/` 未修改。** 除防撞语音外，新功能默认关闭；不打开时和原版 sunnypilot 一样。
+  所有设置都在 sunnylink 里，名称带 `(fork)`。
+
+## 功能一览
+
+| 类别 | 功能 | 参数 | 默认 |
+|---|---|---|---|
+| 转向 | 可调转向扭矩上限（0–384，0 为原厂 255；384 是原版安全固件已允许的值） | `HyundaiCustomSteerMax` | 0 |
+| 纵向 | 踩油门超过设定速度后，设定速度跟随提高 | `SetSpeedFollowGas` | 关 |
+| 纵向 | 按 RES 恢复到道路限速或原设定速度（取较高者） | `ResumeToSpeedLimit` | 关 |
+| 纵向 | 最大加速度百分比（50–100） | `AccelLimitPercent` | 100 |
+| 纵向 | 弯道减速力度百分比 | `CurveSlowdownPercent` | 100 |
+| 纵向 | 红灯/停车标志提前刹车：模型一规划停车就开始刹，后段逐渐变轻（仅实验模式，只会增加刹车） | `EarlyStopBrake` | 关 |
+| 语音 | 中文语音提示：开启/退出、变道、注意盲区、前方停车、弯道减速、限速变化等 | `VoicePrompts` | 关 |
+| 语音 | 弯道语音只在弯道速度比当前和设定速度都低一定值时播报 | `CurveVoiceMargin` | 5 |
+| 语音 | 巡航退出后前方有碰撞风险时语音提醒（只提醒，不控制） | `DisengagedCollisionVoice` | 开 |
+| 语音 | 语音音量、随车速提高音量 | `VoiceGainPercent`、`SpeedAdaptiveVolume` | 100、关 |
+| 界面 | 右上角速度面板：当前车速（达到设定速度变绿）、挡位 P/R/N/D1–D6、弯道目标速度 `CURVE`；有前车时显示前车速度和车距 | `HudShowSpeeds` | 关 |
+| 界面 | 车距固定用米显示（车速仍用 mph） | `HudGapMeters` | 关 |
+| 界面 | 识别不到人脸时，驾驶员监控图标显示红色禁止符号 | `DmNoFaceIcon` | 关 |
+| 录像 | 座舱视频改为 1 Mbps 低码率（约 7.5 MB/分钟，原来约 38 MB） | `RecordFrontLowBitrate` | 关 |
+| 上传 | 座舱视频不上传给 comma（行车视频照常；sunnylink 和 SSH 拉取不受影响） | `BlockDriverCamUploadComma` | 关 |
+| 停车 | 停车监控（哨兵模式）：熄火后监测碰撞和倾斜，触发时录前方、广角和座舱视频到 `/data/media/0/sentry/` | `SentryMode` | 关 |
+
+## 刻意没有做的
+
+扭矩超过 384、踩油门或松刹车自动开启巡航、soft hold：这些都需要修改 panda 安全固件，本分支不做。
+驾驶员监控没有关闭或削弱。
+
+---
 
 ![](https://user-images.githubusercontent.com/47793918/233812617-beab2e71-57b9-479e-8bff-c3931347ca40.png)
 
