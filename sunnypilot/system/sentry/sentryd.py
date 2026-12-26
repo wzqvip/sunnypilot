@@ -8,9 +8,15 @@ been off for SentryArmDelayMin minutes it arms: the accelerometer runs alone at 
 to start camerad + encoderd (SentryEncodeUntil), writes the encoded road / wide / driver streams to
 /data/media/0/sentry/<time>_<kind>/ for SentryClipSeconds, then lets the cameras stop again.
 
-Battery: disarms below SentryMinVoltageMv (low passed), after SentryMaxArmedHours, or after
-MAX_CLIPS clips in one parking session. The stock low voltage / MaxTimeOffroad shutdown in
-hardwared is unchanged and still applies.
+Battery: disarms below SentryMinVoltageMv (low passed, also checked during a clip, which is then cut
+short), after SentryMaxArmedHours, or after MAX_CLIPS clips in one parking session. The stock low
+voltage / MaxTimeOffroad shutdown in hardwared is unchanged and still applies.
+
+Power and voltage monitoring (sentry folder):
+  status.json     live: state, battery voltage (instant / low passed / lowest), device draw from the
+                  car battery (panda 12 V voltage x current), SoM draw, energy used this parking session
+  power_log.csv   one line a minute for the whole parking session (rotated to power_log.1.csv at 512 kB)
+  <event>/event.json  the same numbers for each clip
 
 The camera requests are deadlines in CLOCK_MONOTONIC seconds that sentryd keeps pushing forward, so
 the cameras stop on their own if sentryd dies.
@@ -23,7 +29,9 @@ from datetime import datetime
 import cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
-from openpilot.sunnypilot.system.sentry.helpers import JoltDetector, MotionDetector, RECORDING_MARKER, sentry_root, prune_to_quota
+from openpilot.system.hardware import HARDWARE
+from openpilot.sunnypilot.system.sentry.helpers import JoltDetector, MotionDetector, PowerMonitor, RECORDING_MARKER, list_events, \
+                                                       sentry_root, prune_to_quota
 
 ENCODE_SERVICES = {
   "roadEncodeData": "fcamera.hevc",
@@ -35,8 +43,17 @@ PARAMS_PERIOD_S = 5.0
 MOTION_PERIOD_S = 0.5
 COOLDOWN_S = 5.0
 MAX_CLIPS = 30
-CAMERA_LEASE_S = 15
+CAMERA_LEASE_S = 15  # camerad only (cabin motion), refreshed every 5 s
+ENCODE_LEASE_S = 8  # camerad + encoderd while recording, refreshed every 2 s
+ENCODE_LEASE_REFRESH_S = 2.0
 VOLTAGE_TAU_S = 30.0
+SOM_POWER_PERIOD_S = 1.0
+POWER_LOG_PERIOD_S = 60.0
+POWER_EVENT_PERIOD_S = 600.0
+STATUS_PERIOD_S = 30.0
+POWER_LOG_MAX_BYTES = 512 * 1024
+POWER_LOG_FIELDS = ["time", "state", "v_inst", "v_lpf", "v_min", "car_w_avg", "car_mah", "som_w_avg",
+                    "session_mah", "session_wh", "clips"]
 
 
 def read_settings(params: Params) -> dict:
@@ -63,6 +80,12 @@ class Sentryd:
     self.params = Params()
     self.root = sentry_root()
     os.makedirs(self.root, exist_ok=True)
+    # a marker left behind means a previous sentryd died mid clip; the clip is still playable up to that point
+    for d in list_events(self.root):
+      try:
+        os.remove(os.path.join(self.root, d, RECORDING_MARKER))
+      except FileNotFoundError:
+        pass
     self.sm = messaging.SubMaster(["peripheralState", "managerState"])
     self.socks = {svc: messaging.sub_sock(svc, conflate=False) for svc in ENCODE_SERVICES}
 
@@ -73,7 +96,14 @@ class Sentryd:
     self.armed_t = 0.0
     self.cooldown_until = 0.0
     self.clips = 0
-    self.voltage_mv: float | None = None
+    self.pm = PowerMonitor(VOLTAGE_TAU_S)
+    self.pm.open("session")
+    self.pm.open("log")
+    self.pm.open("event")
+    self.last_som_t = 0.0
+    self.last_log_t = self.start_t
+    self.last_power_event_t = self.start_t
+    self.last_status_t = 0.0
 
     self.imu = None
     self.jolt = JoltDetector(self.cfg["jolt_mg"])
@@ -83,9 +113,14 @@ class Sentryd:
     self.last_params_t = 0.0
     self.last_motion_t = 0.0
     self.camera_lease_t = 0.0
+    self.encode_lease_t = 0.0
 
     self.rec: dict | None = None
     self.write_status()
+
+  @property
+  def voltage_mv(self) -> float | None:
+    return self.pm.v_lpf
 
   # ---- helpers ----
   def onroad(self) -> bool:
@@ -98,9 +133,13 @@ class Sentryd:
     return not any(p.name == "sensord" and p.running for p in self.sm["managerState"].processes)
 
   def write_status(self) -> None:
+    self.last_status_t = time.monotonic()
     st = {"state": self.state, "reason": self.reason, "clips": self.clips,
-          "voltage": round(self.voltage_mv / 1000, 2) if self.voltage_mv else None,
-          "time": datetime.now().isoformat(timespec="seconds")}
+          "time": datetime.now().isoformat(timespec="seconds"),
+          "min_voltage": self.cfg["min_mv"] / 1000,
+          "now": self.pm.now(), "session": self.pm.stats("session")}
+    if "armed" in self.pm.windows:
+      st["armed"] = self.pm.stats("armed")
     try:
       with open(os.path.join(self.root, "status.json"), "w") as f:
         json.dump(st, f)
@@ -112,6 +151,26 @@ class Sentryd:
       cloudlog.event("sentryd.state", state=state, reason=reason, clips=self.clips, voltage_mv=self.voltage_mv)
       self.state, self.reason = state, reason
       self.write_status()
+
+  def log_power(self) -> None:
+    st = self.pm.stats("log")
+    ses = self.pm.stats("session")
+    now = self.pm.now()
+    row = {"time": datetime.now().isoformat(timespec="seconds"), "state": self.state, "v_inst": now["v_inst"],
+           "v_lpf": now["v_lpf"], "v_min": st["v_min"], "car_w_avg": st["car_w_avg"], "car_mah": st["car_mah"],
+           "som_w_avg": st["som_w_avg"], "session_mah": ses["car_mah"], "session_wh": ses["car_wh"], "clips": self.clips}
+    path = os.path.join(self.root, "power_log.csv")
+    try:
+      if os.path.exists(path) and os.path.getsize(path) > POWER_LOG_MAX_BYTES:
+        os.replace(path, os.path.join(self.root, "power_log.1.csv"))
+      new = not os.path.exists(path)
+      with open(path, "a") as f:
+        if new:
+          f.write(",".join(POWER_LOG_FIELDS) + "\n")
+        f.write(",".join("" if row[k] is None else str(row[k]) for k in POWER_LOG_FIELDS) + "\n")
+    except OSError:
+      cloudlog.exception("sentryd: power log write failed")
+    self.pm.open("log")
 
   def put_lease(self, key: str, seconds: float) -> None:
     self.params.put(key, int(time.monotonic() + seconds) if seconds > 0 else 0)
@@ -131,6 +190,7 @@ class Sentryd:
       return
     self.jolt = JoltDetector(self.cfg["jolt_mg"])
     self.armed_t = time.monotonic()
+    self.pm.open("armed")
     self.set_state("armed")
 
   def disarm(self, reason: str) -> None:
@@ -206,8 +266,10 @@ class Sentryd:
     clip_s = self.cfg["clip_s"]
     self.rec = {"path": path, "kind": kind, "value": round(value, 3), "t0": now, "end": now + clip_s,
                 "hard_end": now + 2 * clip_s, "files": {}, "first_frame_s": {}, "frames": {}, "triggers": 1,
-                "wall": datetime.now().isoformat(timespec="seconds"), "voltage_mv": self.voltage_mv}
-    self.put_lease("SentryEncodeUntil", clip_s + CAMERA_LEASE_S)
+                "wall": datetime.now().isoformat(timespec="seconds"), "voltage_at_trigger": self.pm.now()["v_inst"]}
+    self.pm.open("clip")
+    self.put_lease("SentryEncodeUntil", ENCODE_LEASE_S)
+    self.encode_lease_t = now
     self.clips += 1
     cloudlog.event("sentryd.trigger", kind=kind, value=value, path=path)
     self.set_state("recording", kind)
@@ -232,13 +294,18 @@ class Sentryd:
           f.write(e.header)
         f.write(e.data)
         rec["frames"][svc] = rec["frames"].get(svc, 0) + 1
-    self.put_lease("SentryEncodeUntil", max(1.0, rec["end"] - now) + CAMERA_LEASE_S)
+    # short lease, renewed every few seconds (each renewal is a params file write)
+    if now - self.encode_lease_t > ENCODE_LEASE_REFRESH_S:
+      self.put_lease("SentryEncodeUntil", ENCODE_LEASE_S)
+      self.encode_lease_t = now
 
   def finish_recording(self, now: float) -> None:
     rec, self.rec = self.rec, None
     for f in rec["files"].values():
       f.close()
-    meta = {k: rec[k] for k in ("kind", "value", "wall", "triggers", "first_frame_s", "frames", "voltage_mv")}
+    meta = {k: rec[k] for k in ("kind", "value", "wall", "triggers", "first_frame_s", "frames", "voltage_at_trigger")}
+    meta["power"] = self.pm.stats("clip")
+    meta["cut_short"] = rec.get("cut_short", "")
     meta["duration_s"] = round(now - rec["t0"], 1)
     meta["jolt_threshold_mg"] = self.cfg["jolt_mg"]
     try:
@@ -257,10 +324,24 @@ class Sentryd:
     now = time.monotonic()
     self.sm.update(0)
 
-    if self.sm.updated["peripheralState"] and self.sm["peripheralState"].voltage > 0:
-      v = self.sm["peripheralState"].voltage
-      k = 0.5 / (VOLTAGE_TAU_S + 0.5)
-      self.voltage_mv = v if self.voltage_mv is None else self.voltage_mv + k * (v - self.voltage_mv)
+    if self.sm.updated["peripheralState"]:
+      ps = self.sm["peripheralState"]
+      self.pm.update_car(now, ps.voltage, ps.current)
+    if now - self.last_som_t >= SOM_POWER_PERIOD_S:
+      self.last_som_t = now
+      try:
+        self.pm.update_som(now, HARDWARE.get_som_power_draw())
+      except Exception:
+        pass
+    if now - self.last_log_t >= POWER_LOG_PERIOD_S:
+      self.last_log_t = now
+      self.log_power()
+    if now - self.last_power_event_t >= POWER_EVENT_PERIOD_S:
+      self.last_power_event_t = now
+      cloudlog.event("sentryd.power", state=self.state, clips=self.clips, **self.pm.now(), **self.pm.stats("event"))
+      self.pm.open("event")
+    if now - self.last_status_t >= STATUS_PERIOD_S:
+      self.write_status()
 
     if now - self.last_params_t > PARAMS_PERIOD_S:
       self.last_params_t = now
@@ -269,8 +350,6 @@ class Sentryd:
       if not self.cfg["cabin_motion"] and self.state == "armed":
         self.put_lease("SentryCameraUntil", 0)
         self.vipc = None
-      if self.state in ("armed", "recording"):
-        self.write_status()
 
     if self.state == "disarmed":
       return
@@ -291,7 +370,10 @@ class Sentryd:
       if hit:
         self.extend_recording(hit[0], now)
       self.pump_recording(now)
-      if now >= self.rec["end"]:
+      low = self.voltage_mv is not None and self.voltage_mv < self.cfg["min_mv"]
+      if low:
+        self.rec["cut_short"] = "low_voltage"
+      if low or now >= self.rec["end"]:
         self.finish_recording(now)
         self.set_state("armed")
       return

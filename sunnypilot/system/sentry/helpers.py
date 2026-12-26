@@ -153,3 +153,89 @@ def prune_to_quota(root: str | None = None, max_bytes: int = SENTRY_MAX_BYTES) -
     total -= sizes[d]
     deleted.append(d)
   return deleted
+
+
+class PowerMonitor:
+  """Car battery voltage and what the device draws from it.
+
+  update_car() takes the panda's 12 V measurement (peripheralState voltage mV, current mA): that is the
+  whole device's draw from the car battery. update_som() takes the SoM's own draw in W. Energy is
+  integrated from the start, and named windows (session, armed, clip, the minute log line) report
+  averages, energy and the lowest voltage seen since they were opened."""
+
+  MAX_DT_S = 5.0  # a gap in messages must not be integrated as if the last reading held for minutes
+
+  def __init__(self, tau_s: float = 30.0):
+    self.tau_s = tau_s
+    self.v_inst: float | None = None
+    self.v_lpf: float | None = None
+    self.i_inst: float | None = None
+    self.som_w: float | None = None
+    self.last_car_t: float | None = None
+    self.last_som_t: float | None = None
+    self.seconds = 0.0
+    self.car_wh = 0.0
+    self.car_mah = 0.0
+    self.som_wh = 0.0
+    self.windows: dict[str, dict] = {}
+
+  @property
+  def car_w(self) -> float | None:
+    if self.v_inst is None or self.i_inst is None:
+      return None
+    return self.v_inst * self.i_inst / 1e6
+
+  def update_car(self, t: float, voltage_mv: float, current_ma: float) -> None:
+    if voltage_mv <= 0:
+      return
+    if self.last_car_t is not None and self.v_inst is not None:
+      dt = min(max(t - self.last_car_t, 0.0), self.MAX_DT_S)
+      self.seconds += dt
+      self.car_wh += self.v_inst * self.i_inst / 1e6 * dt / 3600
+      self.car_mah += self.i_inst * dt / 3600
+      k = dt / (self.tau_s + dt)
+      self.v_lpf = self.v_lpf + k * (voltage_mv - self.v_lpf)
+    else:
+      self.v_lpf = float(voltage_mv)
+    self.last_car_t = t
+    self.v_inst = float(voltage_mv)
+    self.i_inst = float(current_ma)
+    for w in self.windows.values():
+      w["v_min"] = voltage_mv if w["v_min"] is None else min(w["v_min"], voltage_mv)
+
+  def update_som(self, t: float, watts: float) -> None:
+    if self.last_som_t is not None and self.som_w is not None:
+      dt = min(max(t - self.last_som_t, 0.0), self.MAX_DT_S)
+      self.som_wh += self.som_w * dt / 3600
+    self.last_som_t = t
+    self.som_w = watts
+
+  def open(self, name: str) -> None:
+    self.windows[name] = {"seconds": self.seconds, "car_wh": self.car_wh, "car_mah": self.car_mah,
+                          "som_wh": self.som_wh, "som_t": self.last_som_t, "v_min": self.v_inst}
+
+  def stats(self, name: str) -> dict:
+    w = self.windows[name]
+    secs = self.seconds - w["seconds"]
+    car_wh = self.car_wh - w["car_wh"]
+    som_wh = self.som_wh - w["som_wh"]
+    som_secs = (self.last_som_t - w["som_t"]) if (self.last_som_t is not None and w["som_t"] is not None) else 0.0
+
+    def r(x, n):
+      return None if x is None else round(x, n)
+
+    return {
+      "seconds": round(secs, 1),
+      "car_w_avg": r(car_wh * 3600 / secs if secs > 0 else self.car_w, 3),
+      "car_mah": round(self.car_mah - w["car_mah"], 2),
+      "car_wh": round(car_wh, 4),
+      "som_w_avg": r(som_wh * 3600 / som_secs if som_secs > 0 else self.som_w, 3),
+      "v_min": r(w["v_min"] / 1000 if w["v_min"] is not None else None, 3),
+    }
+
+  def now(self) -> dict:
+    def v(x):
+      return None if x is None else round(x / 1000, 3)
+    return {"v_inst": v(self.v_inst), "v_lpf": v(self.v_lpf),
+            "car_w": None if self.car_w is None else round(self.car_w, 3),
+            "som_w": None if self.som_w is None else round(self.som_w, 3)}

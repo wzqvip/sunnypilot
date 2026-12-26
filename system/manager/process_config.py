@@ -211,7 +211,7 @@ procs += [
   NativeProcess("locationd_llk", "sunnypilot/selfdrive/locationd", ["./locationd"], only_onroad),
 
   # fork: parking monitor
-  PythonProcess("sentryd", "sunnypilot.system.sentry.sentryd", sentry_mode, enabled=not PC),
+  PythonProcess("sentryd", "sunnypilot.system.sentry.sentryd", sentry_mode, enabled=not PC, restart_if_crash=True),
 ]
 
 if os.path.exists("./github_runner.sh"):

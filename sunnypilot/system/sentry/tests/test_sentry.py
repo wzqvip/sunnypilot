@@ -104,3 +104,45 @@ class TestClipFolder:
   def test_missing_root(self, tmp_path):
     assert prune_to_quota(str(tmp_path / "nope")) == []
     assert delete_oldest_event(str(tmp_path / "nope")) is None
+
+
+class TestPower:
+  def test_integration_and_windows(self):
+    from openpilot.sunnypilot.system.sentry.helpers import PowerMonitor
+    pm = PowerMonitor(tau_s=30)
+    pm.open("session")
+    t = 0.0
+    for _ in range(7200):  # one hour at 2 Hz, 12.6 V, 150 mA
+      pm.update_car(t, 12600, 150)
+      pm.update_som(t, 0.9)
+      t += 0.5
+    s = pm.stats("session")
+    assert abs(s["car_mah"] - 150) < 0.1
+    assert abs(s["car_wh"] - 1.89) < 0.01
+    assert abs(s["car_w_avg"] - 1.89) < 0.001
+    assert abs(s["som_w_avg"] - 0.9) < 0.001
+    assert s["v_min"] == 12.6
+
+    pm.open("clip")
+    for _ in range(90):  # 45 s recording at 300 mA with a sag
+      pm.update_car(t, 12300, 300)
+      t += 0.5
+    c = pm.stats("clip")
+    assert c["v_min"] == 12.3
+    assert abs(c["car_w_avg"] - 12.3 * 0.3) < 0.05
+    assert pm.stats("session")["v_min"] == 12.3
+    assert 12.3 < pm.v_lpf / 1000 < 12.6  # low pass lags the sag
+
+  def test_gap_not_integrated(self):
+    from openpilot.sunnypilot.system.sentry.helpers import PowerMonitor
+    pm = PowerMonitor()
+    pm.open("s")
+    pm.update_car(0, 12000, 1000)
+    pm.update_car(3600, 12000, 1000)  # an hour without messages counts as at most 5 s
+    assert pm.stats("s")["car_mah"] < 1.5
+
+  def test_ignores_missing_voltage(self):
+    from openpilot.sunnypilot.system.sentry.helpers import PowerMonitor
+    pm = PowerMonitor()
+    pm.update_car(0, 0, 0)
+    assert pm.v_lpf is None and pm.now()["v_inst"] is None
