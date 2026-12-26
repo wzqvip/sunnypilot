@@ -18,6 +18,13 @@ Power and voltage monitoring (sentry folder):
   power_log.csv   one line a minute for the whole parking session (rotated to power_log.1.csv at 512 kB)
   <event>/event.json  the same numbers for each clip
 
+Pre-roll (SentryPreRoll): while armed, the manager keeps a second camerad / encoderd pair running with the
+road camera disabled (camerad_sentry / encoderd_sentry), and sentryd keeps the last SentryPreRollSeconds of
+the wide and cabin streams in memory. A trigger saves that pre-roll plus the clip, so the moment of the
+bump is in it. Nothing is written to disk until then. Pre-roll pauses (IMU only, cameras off) while the
+device is hot. The driving camerad / encoderd only start once the pre-roll pair has exited (see
+process_config.py), so the ignition switch always gets the normal three camera setup.
+
 The camera requests are deadlines in CLOCK_MONOTONIC seconds that sentryd keeps pushing forward, so
 the cameras stop on their own if sentryd dies.
 """
@@ -30,8 +37,8 @@ import cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.system.hardware import HARDWARE
-from openpilot.sunnypilot.system.sentry.helpers import JoltDetector, MotionDetector, PowerMonitor, RECORDING_MARKER, list_events, \
-                                                       sentry_root, prune_to_quota
+from openpilot.sunnypilot.system.sentry.helpers import JoltDetector, MotionDetector, PowerMonitor, PreRollBuffer, RECORDING_MARKER, \
+                                                       list_events, sentry_root, prune_to_quota
 
 ENCODE_SERVICES = {
   "roadEncodeData": "fcamera.hevc",
@@ -52,6 +59,12 @@ POWER_LOG_PERIOD_S = 60.0
 POWER_EVENT_PERIOD_S = 600.0
 STATUS_PERIOD_S = 30.0
 POWER_LOG_MAX_BYTES = 512 * 1024
+PREROLL_LEASE_S = 30  # camerad_sentry + encoderd_sentry; ignition stops them regardless of the lease
+PREROLL_LEASE_REFRESH_S = 10.0  # each renewal is a params file write, for hours
+PREROLL_PERIOD_S = 0.1
+THERMAL_PERIOD_S = 10.0
+PREROLL_HOT_C = 70.0  # pause pre-roll (cameras off) at this SoC temperature
+PREROLL_COOL_C = 60.0  # and resume below this
 POWER_LOG_FIELDS = ["time", "state", "v_inst", "v_lpf", "v_min", "car_w_avg", "car_mah", "som_w_avg",
                     "session_mah", "session_wh", "clips"]
 
@@ -72,7 +85,19 @@ def read_settings(params: Params) -> dict:
     "min_mv": get_int("SentryMinVoltageMv", 12200, 11800, 13500),
     "max_armed_s": 3600 * get_int("SentryMaxArmedHours", 8, 1, 48),
     "cabin_motion": params.get_bool("SentryCabinMotion"),
+    "preroll": params.get_bool("SentryPreRoll"),
+    "preroll_s": get_int("SentryPreRollSeconds", 15, 5, 30),
   }
+
+
+def read_soc_temp() -> float | None:
+  try:
+    cfg = HARDWARE.get_thermal_config()
+    temps = [z.read() for z in (cfg.cpu or [])] + ([cfg.memory.read()] if cfg.memory else [])
+    temps = [t for t in temps if t is not None and t > 0]
+    return max(temps) if temps else None
+  except Exception:
+    return None
 
 
 class Sentryd:
@@ -114,6 +139,11 @@ class Sentryd:
     self.last_motion_t = 0.0
     self.camera_lease_t = 0.0
     self.encode_lease_t = 0.0
+    self.preroll_lease_t = 0.0
+    self.preroll_bufs = {svc: PreRollBuffer(self.cfg["preroll_s"]) for svc in ENCODE_SERVICES}
+    self.hot = False
+    self.soc_temp = None
+    self.last_thermal_t = 0.0
 
     self.rec: dict | None = None
     self.write_status()
@@ -137,7 +167,9 @@ class Sentryd:
     st = {"state": self.state, "reason": self.reason, "clips": self.clips,
           "time": datetime.now().isoformat(timespec="seconds"),
           "min_voltage": self.cfg["min_mv"] / 1000,
-          "now": self.pm.now(), "session": self.pm.stats("session")}
+          "now": self.pm.now(), "session": self.pm.stats("session"),
+          "preroll": self.preroll_active(), "hot": self.hot, "soc_temp_c": self.soc_temp,
+          "preroll_s": {svc: round(b.span_s(), 1) for svc, b in self.preroll_bufs.items() if b.q}}
     if "armed" in self.pm.windows:
       st["armed"] = self.pm.stats("armed")
     try:
@@ -208,7 +240,46 @@ class Sentryd:
   def stop_cameras(self) -> None:
     self.put_lease("SentryEncodeUntil", 0)
     self.put_lease("SentryCameraUntil", 0)
+    self.put_lease("SentryPreRollUntil", 0)
+    self.preroll_lease_t = 0.0
     self.vipc = None
+    for b in self.preroll_bufs.values():
+      b.clear()
+
+  # ---- pre-roll ----
+  def preroll_active(self) -> bool:
+    return self.cfg["preroll"] and not self.hot and self.state in ("armed", "recording")
+
+  def keep_preroll(self, now: float) -> None:
+    """Renew the pre-roll camera lease and move encoded packets into the in-memory buffers."""
+    if now - self.preroll_lease_t > PREROLL_LEASE_REFRESH_S:
+      self.put_lease("SentryPreRollUntil", PREROLL_LEASE_S)
+      self.preroll_lease_t = now
+    if self.rec is not None:
+      return  # pump_recording reads the sockets while a clip is open
+    for svc, sock in self.socks.items():
+      buf = self.preroll_bufs[svc]
+      for msg in messaging.drain_sock(sock):
+        e = getattr(msg, svc)
+        buf.add(msg.logMonoTime / 1e9, bytes(e.header), bytes(e.data))
+
+  def check_thermal(self, now: float) -> None:
+    if now - self.last_thermal_t < THERMAL_PERIOD_S:
+      return
+    self.last_thermal_t = now
+    self.soc_temp = read_soc_temp()
+    if self.soc_temp is None:
+      return
+    if not self.hot and self.soc_temp >= PREROLL_HOT_C:
+      self.hot = True
+      cloudlog.event("sentryd.preroll_paused", temp_c=self.soc_temp)
+      if self.rec is None:
+        self.stop_cameras()
+      self.write_status()
+    elif self.hot and self.soc_temp <= PREROLL_COOL_C:
+      self.hot = False
+      cloudlog.event("sentryd.preroll_resumed", temp_c=self.soc_temp)
+      self.write_status()
 
   # ---- triggers ----
   def poll_imu(self, now: float) -> tuple[str, float] | None:
@@ -232,7 +303,8 @@ class Sentryd:
   def poll_motion(self, now: float) -> tuple[str, float] | None:
     if not self.cfg["cabin_motion"]:
       return None
-    if now - self.camera_lease_t > CAMERA_LEASE_S / 3:
+    # in pre-roll camerad_sentry already runs the cabin camera
+    if not self.preroll_active() and now - self.camera_lease_t > CAMERA_LEASE_S / 3:
       self.put_lease("SentryCameraUntil", CAMERA_LEASE_S)
       self.camera_lease_t = now
     if now - self.last_motion_t < MOTION_PERIOD_S:
@@ -261,15 +333,34 @@ class Sentryd:
     path = os.path.join(self.root, name)
     os.makedirs(path, exist_ok=True)
     open(os.path.join(path, RECORDING_MARKER), "w").close()
-    for sock in self.socks.values():
-      messaging.drain_sock_raw(sock)
+    preroll = self.preroll_active()
+    if preroll:
+      self.keep_preroll(now)  # pull in the newest packets first
+    else:
+      for sock in self.socks.values():
+        messaging.drain_sock_raw(sock)
     clip_s = self.cfg["clip_s"]
     self.rec = {"path": path, "kind": kind, "value": round(value, 3), "t0": now, "end": now + clip_s,
                 "hard_end": now + 2 * clip_s, "files": {}, "first_frame_s": {}, "frames": {}, "triggers": 1,
-                "wall": datetime.now().isoformat(timespec="seconds"), "voltage_at_trigger": self.pm.now()["v_inst"]}
+                "wall": datetime.now().isoformat(timespec="seconds"), "voltage_at_trigger": self.pm.now()["v_inst"],
+                "preroll": preroll}
     self.pm.open("clip")
-    self.put_lease("SentryEncodeUntil", ENCODE_LEASE_S)
-    self.encode_lease_t = now
+    if preroll:
+      t_boot = time.clock_gettime(time.CLOCK_BOOTTIME)  # same clock as logMonoTime
+      for svc, buf in self.preroll_bufs.items():
+        items = buf.take()
+        if not items:
+          continue
+        f = self.rec["files"][svc] = open(os.path.join(path, ENCODE_SERVICES[svc]), "wb")
+        self.rec["first_frame_s"][svc] = round(items[0][0] - t_boot, 2)  # negative: before the trigger
+        for _, h, d in items:
+          if h:
+            f.write(h)
+          f.write(d)
+        self.rec["frames"][svc] = len(items)
+    else:
+      self.put_lease("SentryEncodeUntil", ENCODE_LEASE_S)
+      self.encode_lease_t = now
     self.clips += 1
     cloudlog.event("sentryd.trigger", kind=kind, value=value, path=path)
     self.set_state("recording", kind)
@@ -295,7 +386,9 @@ class Sentryd:
         f.write(e.data)
         rec["frames"][svc] = rec["frames"].get(svc, 0) + 1
     # short lease, renewed every few seconds (each renewal is a params file write)
-    if now - self.encode_lease_t > ENCODE_LEASE_REFRESH_S:
+    if rec["preroll"]:
+      self.keep_preroll(now)
+    elif now - self.encode_lease_t > ENCODE_LEASE_REFRESH_S:
       self.put_lease("SentryEncodeUntil", ENCODE_LEASE_S)
       self.encode_lease_t = now
 
@@ -303,7 +396,8 @@ class Sentryd:
     rec, self.rec = self.rec, None
     for f in rec["files"].values():
       f.close()
-    meta = {k: rec[k] for k in ("kind", "value", "wall", "triggers", "first_frame_s", "frames", "voltage_at_trigger")}
+    meta = {k: rec[k] for k in ("kind", "value", "wall", "triggers", "first_frame_s", "frames", "voltage_at_trigger",
+                                "preroll")}
     meta["power"] = self.pm.stats("clip")
     meta["cut_short"] = rec.get("cut_short", "")
     meta["duration_s"] = round(now - rec["t0"], 1)
@@ -315,7 +409,11 @@ class Sentryd:
     except OSError:
       cloudlog.exception("sentryd: event metadata write failed")
     cloudlog.event("sentryd.clip", **meta)
-    self.put_lease("SentryEncodeUntil", 0)
+    if not rec["preroll"]:
+      self.put_lease("SentryEncodeUntil", 0)
+    elif not self.preroll_active():
+      self.put_lease("SentryPreRollUntil", 0)  # paused (hot) or turned off during the clip
+      self.preroll_lease_t = 0.0
     prune_to_quota(self.root)
     self.cooldown_until = now + COOLDOWN_S
 
@@ -345,11 +443,17 @@ class Sentryd:
 
     if now - self.last_params_t > PARAMS_PERIOD_S:
       self.last_params_t = now
+      was_preroll = self.preroll_active()
       self.cfg = read_settings(self.params)
       self.jolt.threshold_mg = self.cfg["jolt_mg"]
-      if not self.cfg["cabin_motion"] and self.state == "armed":
+      for b in self.preroll_bufs.values():
+        b.seconds = self.cfg["preroll_s"]
+      if (not self.cfg["cabin_motion"] or self.preroll_active()) and self.state == "armed" and self.camera_lease_t:
         self.put_lease("SentryCameraUntil", 0)
+        self.camera_lease_t = 0.0
         self.vipc = None
+      if was_preroll and not self.preroll_active() and self.rec is None:
+        self.stop_cameras()
 
     if self.state == "disarmed":
       return
@@ -362,6 +466,10 @@ class Sentryd:
       return
 
     # armed or recording
+    if self.cfg["preroll"]:
+      self.check_thermal(now)
+    if self.preroll_active():
+      self.keep_preroll(now)
     hit = self.poll_imu(now)
     motion = self.poll_motion(now)
     hit = hit or motion
@@ -391,7 +499,12 @@ class Sentryd:
     try:
       while True:
         self.step()
-        time.sleep(0.05 if self.rec is not None else IMU_PERIOD_S)
+        if self.rec is not None:
+          time.sleep(0.05)
+        elif self.preroll_active():
+          time.sleep(PREROLL_PERIOD_S)
+        else:
+          time.sleep(IMU_PERIOD_S)
     finally:
       # no IMU writes here: sensord may already be initializing it
       if self.rec is not None:

@@ -1,6 +1,7 @@
 import os
 import operator
 import platform
+import signal
 import time
 
 from cereal import car, custom
@@ -38,12 +39,40 @@ def sentry_camera(started: bool, params: Params, CP: car.CarParams) -> bool:
   return sentry_mode(started, params, CP) and (_sentry_lease(params, "SentryEncodeUntil") or
                                                _sentry_lease(params, "SentryCameraUntil"))
 
+# SentryPreRoll: a second camerad (road camera disabled) + encoderd pair that only runs parked. It and the
+# normal pair never run at the same time: each one starts only once the other has exited, and one that does
+# not exit within _SENTRY_KILL_S of being stopped is SIGKILLed. On ignition the pre-roll pair is stopped
+# (not started) and the normal pair starts on the next manager loop once it is gone.
+_SENTRY_KILL_S = 3.0
+_stopping_since: dict[str, float] = {}
+
+def _gone(name: str) -> bool:
+  p = managed_processes.get(name)
+  if p is None or p.proc is None or p.proc.exitcode is not None:
+    _stopping_since.pop(name, None)
+    return True
+  if p.shutting_down:
+    t0 = _stopping_since.setdefault(name, time.monotonic())
+    if time.monotonic() - t0 > _SENTRY_KILL_S:
+      p.signal(signal.SIGKILL)
+  return False
+
+def sentry_preroll(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return sentry_mode(started, params, CP) and not params.get_bool("IsDriverViewEnabled") and \
+         _sentry_lease(params, "SentryPreRollUntil")
+
+def camerad_sentry_should_run(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return not started and sentry_preroll(started, params, CP) and _gone("camerad")
+
+def encoderd_sentry_should_run(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return not started and sentry_preroll(started, params, CP) and _gone("encoderd")
+
 # short-circuit: onroad these never read the sentry params
 def camerad_should_run(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return driverview(started, params, CP) or sentry_camera(started, params, CP)
+  return (driverview(started, params, CP) or sentry_camera(started, params, CP)) and _gone("camerad_sentry")
 
 def encoderd_should_run(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return started or sentry_encoding(started, params, CP)
+  return (started or sentry_encoding(started, params, CP)) and _gone("encoderd_sentry")
 
 def notcar(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and CP.notCar
@@ -142,6 +171,10 @@ procs = [
   PythonProcess("logmessaged", "system.logmessaged", always_run),
 
   NativeProcess("camerad", "system/camerad", ["./camerad"], camerad_should_run, enabled=not WEBCAM),
+  # fork (SentryPreRoll): parked only, wide + cabin cameras
+  NativeProcess("camerad_sentry", "system/camerad", ["env", "DISABLE_ROAD=1", "./camerad"], camerad_sentry_should_run,
+                enabled=not WEBCAM and not PC),
+  NativeProcess("encoderd_sentry", "system/loggerd", ["./encoderd"], encoderd_sentry_should_run, enabled=not PC),
   PythonProcess("webcamerad", "tools.webcam.camerad", driverview, enabled=WEBCAM),
   PythonProcess("proclogd", "system.proclogd", only_onroad, enabled=platform.system() != "Darwin"),
   PythonProcess("journald", "system.journald", only_onroad, platform.system() != "Darwin"),

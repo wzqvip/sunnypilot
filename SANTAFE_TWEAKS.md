@@ -169,6 +169,18 @@
     `/data/media/0/sentry/<时间>_<类型>/`：`fcamera.hevc`、`ecamera.hevc`、`dcamera.hevc`，另有 `event.json`。
     每段录 `SentryClipSeconds`（默认 45）秒；录制中再次触发会延长，最长到两倍。录完关掉摄像头，冷却 5 秒后继续监控。
   - 可选 `SentryCabinMotion`：同时用座舱摄像头检测画面变化（降采样后的帧差）。这需要摄像头一直开着，功耗高很多（见下表），一般不建议开。
+- **可选预录 `SentryPreRoll`（默认关闭）**：监控期间一直开着前广角和座舱两路摄像头，最近 `SentryPreRollSeconds`
+  （默认 15）秒的编码视频只存在内存里，平时不写盘。触发时把这段预录连同之后的片段一起保存，
+  所以能录到碰撞那一刻（`event.json` 里 `first_frame_s` 为负数，表示第一帧在触发之前）。
+  - 由 manager 另起一对进程 `camerad_sentry`（`DISABLE_ROAD=1`，不开前摄像头）和 `encoderd_sentry`。
+  - **点火 / 熄火切换**：这对进程只在熄火时运行。它们和行车用的 `camerad` / `encoderd` 互斥：
+    任何一方都要等另一方完全退出后才会启动；被要求停止 3 秒后还没退出的会被 SIGKILL。
+    所以点火时一定是重新启动的完整三路 camerad，最多晚一个 manager 周期（约 0.5 秒）。
+    熄火后，行车 camerad 先退出，到监控开始（至少 1 分钟后）才会启动预录。
+  - 租约 30 秒、每 10 秒续一次（每次续约写一次 params）；`sentryd` 意外退出时摄像头最多 30 秒后关闭。
+  - SoC 温度达到 70 °C 时暂停预录（摄像头关闭，退回只用加速度计），降到 60 °C 以下再恢复。
+  - 开启预录时，座舱画面检测直接用这路座舱画面，不再额外开摄像头。
+  - 功耗未实测，估计约 2.5–3 W（只用加速度计时是 1.22 W）。
 - **保护电瓶**：
   - 电瓶电压（约 30 秒平均）低于 `SentryMinVoltageMv`（默认 12200 mV，比原版 11.8 V 关机线更严格）时停止监控；录制中也会提前结束。
   - 监控超过 `SentryMaxArmedHours`（默认 8 小时），或一次停车已经录了 30 段，也停止监控。
@@ -185,7 +197,7 @@
 - **不影响开车**：只在熄火状态（offroad）运行，上车点火后 manager 立即停掉它。只订阅 `peripheralState`、`managerState`
   和三路视频编码数据，**不订阅 `carState`**，也不改动 panda 和 opendbc 的安全代码。
   只有在 manager 报告 `sensord` 没有运行时，才会写 IMU 寄存器；退出时不碰 IMU，`sensord` 启动时会先复位芯片。
-- **摄像头租约**：摄像头的开启请求是一个截止时间（`SentryEncodeUntil` / `SentryCameraUntil`），`sentryd` 每 2 秒续一次（8 秒有效）。
+- **摄像头租约**：摄像头的开启请求是一个截止时间（`SentryEncodeUntil` / `SentryCameraUntil`；预录用 `SentryPreRollUntil`，见上），`sentryd` 每 2 秒续一次（8 秒有效）。
   所以即使 `sentryd` 意外退出，摄像头也会自己关掉；`sentryd` 崩溃后会自动重启。
 - **测试工具**：`python -m openpilot.sunnypilot.system.sentry.fake_jolt` 用加速度计自带的自检力（约 400 mg）模拟一次碰撞。只能在熄火时用。
 - **调整位置**：sunnylink → Toggles → Sentry Mode。

@@ -4,10 +4,12 @@ fork (SentryMode): parking monitor logic that does not depend on hardware or mes
 - JoltDetector: bumps / impacts and slow tilt (jacking, towing) from 26 Hz accelerometer samples in milli-g.
 - MotionDetector: changed pixels between two downsampled cabin camera frames.
 - clip folder helpers shared by sentryd and the deleter.
+- PreRollBuffer: the last few seconds of one encoded stream, kept in memory, starting on a keyframe.
 """
 import math
 import os
 import shutil
+from collections import deque
 
 from openpilot.system.hardware.hw import Paths
 
@@ -241,3 +243,50 @@ class PowerMonitor:
     return {"v_inst": v(self.v_inst), "v_lpf": v(self.v_lpf),
             "car_w": None if self.car_w is None else round(self.car_w, 3),
             "som_w": None if self.som_w is None else round(self.som_w, 3)}
+
+
+class PreRollBuffer:
+  """Encoded packets of one camera stream for the last `seconds`, always starting on a keyframe.
+
+  Keeps the newest keyframe that is at least `seconds` old, so a clip saved from it covers the whole window.
+  Packets are (t, header, data); a packet with a non-empty header starts a keyframe (GOP).
+  """
+  def __init__(self, seconds: float):
+    self.seconds = seconds
+    self.q: deque = deque()
+    self.key_t: deque = deque()
+    self.nbytes = 0
+
+  def add(self, t: float, header: bytes, data: bytes) -> None:
+    if not self.q and not header:
+      return  # wait for a keyframe
+    if header:
+      self.key_t.append(t)
+    self.q.append((t, header, data))
+    self.nbytes += len(header) + len(data)
+    self.trim(t)
+
+  def trim(self, now: float) -> None:
+    cutoff = now - self.seconds
+    while len(self.key_t) >= 2 and self.key_t[1] <= cutoff:
+      self.key_t.popleft()
+      while self.q and self.q[0][0] < self.key_t[0]:
+        _, h, d = self.q.popleft()
+        self.nbytes -= len(h) + len(d)
+      # packets of the new first keyframe share its time; make sure the queue starts on its header
+      while self.q and not self.q[0][1]:
+        _, h, d = self.q.popleft()
+        self.nbytes -= len(h) + len(d)
+
+  def span_s(self) -> float:
+    return self.q[-1][0] - self.q[0][0] if self.q else 0.0
+
+  def take(self) -> list:
+    items = list(self.q)
+    self.clear()
+    return items
+
+  def clear(self) -> None:
+    self.q.clear()
+    self.key_t.clear()
+    self.nbytes = 0

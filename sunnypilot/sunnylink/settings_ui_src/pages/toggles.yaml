@@ -127,6 +127,31 @@ sections:
     - type: param
       key: SentryMode
       equals: true
+  - key: SentryPreRoll
+    widget: toggle
+    title: Sentry Pre-Roll (fork)
+    description: Keep the wide and cabin cameras running while sentry is armed and hold the last few seconds in memory,
+      so a clip includes the moment of the bump instead of starting about 2.5 seconds after it. Nothing is written
+      until a trigger. Costs more battery than watching the accelerometer alone; pauses while the device is hot.
+    enablement:
+    - type: param
+      key: SentryMode
+      equals: true
+  - key: SentryPreRollSeconds
+    widget: option
+    title: Sentry Pre-Roll Length (fork)
+    description: Seconds of video kept from before a trigger.
+    min: 5
+    max: 30
+    step: 5
+    unit: s
+    enablement:
+    - type: param
+      key: SentryMode
+      equals: true
+    - type: param
+      key: SentryPreRoll
+      equals: true
   - key: SentryJoltMg
     widget: option
     title: Sentry Bump Sensitivity (fork)

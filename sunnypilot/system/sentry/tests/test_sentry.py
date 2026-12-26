@@ -154,3 +154,34 @@ class TestPower:
     for i in range(20):
       pm.update_som(i, 1.0 if i < 10 else 3.0)
     assert abs(pm.stats("s")["som_w_avg"] - (10 * 1.0 + 9 * 3.0) / 19) < 1e-3  # each reading holds until the next
+
+
+class TestPreRoll:
+  @staticmethod
+  def feed(buf, seconds, fps=20, gop=20):
+    for i in range(int(seconds * fps)):
+      buf.add(i / fps, b"H" if i % gop == 0 else b"", b"x" * 10)
+
+  def test_waits_for_keyframe(self):
+    from openpilot.sunnypilot.system.sentry.helpers import PreRollBuffer
+    buf = PreRollBuffer(5)
+    buf.add(0.0, b"", b"p")
+    assert not buf.q
+    buf.add(0.05, b"H", b"k")
+    assert len(buf.q) == 1 and buf.q[0][1] == b"H"
+
+  def test_keeps_window_from_keyframe(self):
+    from openpilot.sunnypilot.system.sentry.helpers import PreRollBuffer
+    buf = PreRollBuffer(5)
+    self.feed(buf, 30)  # keyframe every 1 s
+    items = buf.take()
+    assert items[0][1] == b"H"
+    span = items[-1][0] - items[0][0]
+    assert 5.0 <= span < 6.0  # whole window covered, at most one extra GOP
+    assert buf.nbytes == 0 and not buf.q
+
+  def test_bytes_tracked(self):
+    from openpilot.sunnypilot.system.sentry.helpers import PreRollBuffer
+    buf = PreRollBuffer(3)
+    self.feed(buf, 20)
+    assert buf.nbytes == sum(len(h) + len(d) for _, h, d in buf.q)
