@@ -33,6 +33,8 @@ import os
 import time
 from datetime import datetime
 
+import numpy as np
+
 import cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
@@ -319,7 +321,8 @@ class Sentryd:
       buf = self.vipc.recv(100)
       if buf is None:
         return None
-      y = buf.data[:buf.height * buf.stride].reshape(buf.height, buf.stride)[:, :buf.width]
+      # buf.data is a memoryview over the shared frame; the Y plane comes first
+      y = np.frombuffer(buf.data, dtype=np.uint8, count=buf.height * buf.stride).reshape(buf.height, buf.stride)[:, :buf.width]
       moved, frac = self.motion.update(y[::16, ::16])
       return ("motion", frac) if moved else None
     except Exception:

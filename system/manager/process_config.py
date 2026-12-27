@@ -77,7 +77,8 @@ def camerad_sentry_should_run(started: bool, params: Params, CP: car.CarParams) 
   return not started and sentry_preroll(started, params, CP) and _gone("camerad")
 
 def encoderd_sentry_should_run(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return not started and sentry_preroll(started, params, CP) and _gone("encoderd")
+  # also wait for the normal camerad: encoderd picks its streams once, from whichever camerad is up when it starts
+  return not started and sentry_preroll(started, params, CP) and _gone("encoderd") and _gone("camerad")
 
 # short-circuit: onroad these never read the sentry params
 def camerad_should_run(started: bool, params: Params, CP: car.CarParams) -> bool:

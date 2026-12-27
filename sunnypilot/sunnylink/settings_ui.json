@@ -1740,7 +1740,7 @@
               "key": "SentryPreRoll",
               "widget": "toggle",
               "title": "Sentry Pre-Roll (fork)",
-              "description": "Keep the wide and cabin cameras running while sentry is armed and hold the last few seconds in memory, so a clip includes the moment of the bump instead of starting about 2.5 seconds after it. Nothing is written until a trigger. Costs more battery than watching the accelerometer alone; pauses while the device is hot.",
+              "description": "Keep the wide and cabin cameras running while sentry is armed and hold the last few seconds in memory, so a clip includes the moment of the bump instead of starting about 2.5 seconds after it. Nothing is written until a trigger. Draws about 2.3 W by day and 3.4 W at night (the cabin infrared light is on) instead of about 1.3 W; pauses while the device is hot.",
               "enablement": [
                 {
                   "type": "param",
