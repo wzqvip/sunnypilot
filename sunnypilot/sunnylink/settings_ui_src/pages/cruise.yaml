@@ -92,6 +92,14 @@ sections:
       soon as it does and taper off toward the end, instead of braking late and hard. It can only add braking.
     enablement:
     - $ref: '#/macros/longitudinal'
+  - key: StoppedLeadBrake
+    widget: toggle
+    title: Brake Early for Stopped or Hard-Braking Cars (fork)
+    description: When the radar and camera both see a stopped car ahead in your lane, or the car ahead brakes hard,
+      start braking smoothly right away and aim to stop about 6 m behind it. Above about 9 mph, with or without
+      Experimental Mode. It can only add braking.
+    enablement:
+    - $ref: '#/macros/longitudinal'
   - key: BrakeShortfallComp
     widget: toggle
     title: Brake Shortfall Compensation (fork)

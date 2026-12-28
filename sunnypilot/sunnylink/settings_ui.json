@@ -708,6 +708,19 @@
               ]
             },
             {
+              "key": "StoppedLeadBrake",
+              "widget": "toggle",
+              "title": "Brake Early for Stopped or Hard-Braking Cars (fork)",
+              "description": "When the radar and camera both see a stopped car ahead in your lane, or the car ahead brakes hard, start braking smoothly right away and aim to stop about 6 m behind it. Above about 9 mph, with or without Experimental Mode. It can only add braking.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "BrakeShortfallComp",
               "widget": "toggle",
               "title": "Brake Shortfall Compensation (fork)",

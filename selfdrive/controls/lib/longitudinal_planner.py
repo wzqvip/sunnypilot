@@ -174,6 +174,11 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       output_a_target = output_a_target_mpc
       self.output_should_stop = output_should_stop_mpc
 
+    # fork (StoppedLeadBrake): can only add braking, in ACC and Experimental mode
+    a_stopped = self.stopped_lead.update(self.stopped_lead_enabled and not reset_state, v_ego, sm['radarState'].leadOne)
+    if a_stopped is not None and a_stopped < output_a_target:
+      output_a_target = a_stopped
+
     # fork (BrakeShortfallComp): only adds braking
     output_a_target += self.brake_comp.update(self.brake_comp_enabled and not reset_state, output_a_target,
                                               sm['carState'].aEgo, v_ego)

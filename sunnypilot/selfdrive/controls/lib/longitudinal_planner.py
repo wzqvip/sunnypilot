@@ -14,6 +14,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.dec.dec import DynamicExperimen
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.early_stop import EarlyStop
 from openpilot.sunnypilot.selfdrive.controls.lib.brake_comp import BrakeShortfallComp
+from openpilot.sunnypilot.selfdrive.controls.lib.stopped_lead import StoppedLeadBrake
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
@@ -51,6 +52,10 @@ class LongitudinalPlannerSP:
     # fork (BrakeShortfallComp): ask for a bit more braking when the car under-delivers
     self.brake_comp = BrakeShortfallComp()
     self.brake_comp_enabled = False
+
+    # fork (StoppedLeadBrake): brake early and evenly for a stopped car ahead
+    self.stopped_lead = StoppedLeadBrake()
+    self.stopped_lead_enabled = False
 
   def is_e2e(self, sm: messaging.SubMaster) -> bool:
     experimental_mode = sm['selfdriveState'].experimentalMode
@@ -101,6 +106,7 @@ class LongitudinalPlannerSP:
       self.read_accel_limit()
       self.early_stop_enabled = self.params.get_bool("EarlyStopBrake")
       self.brake_comp_enabled = self.params.get_bool("BrakeShortfallComp")
+      self.stopped_lead_enabled = self.params.get_bool("StoppedLeadBrake")
     self.params_frame += 1
     self.events_sp.clear()
     self.dec.update(sm)
